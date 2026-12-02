@@ -76,6 +76,7 @@ extension NSToolbarItem.Identifier {
   static let busca = NSToolbarItem.Identifier("busca")
   static let conta = NSToolbarItem.Identifier("conta")
   static let tema = NSToolbarItem.Identifier("tema")
+  static let pip = NSToolbarItem.Identifier("pip")
   static let cinema = NSToolbarItem.Identifier("cinema")
 }
 
@@ -96,6 +97,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   let secoes = NSSegmentedControl()
   var busca: NSSearchToolbarItem?
   var botaoTema: NSToolbarItem?
+  var botaoPIP: NSToolbarItem?
   var botaoCinema: NSToolbarItem?
   var botaoConta: NSMenuToolbarItem?
   let menuConta = NSMenu()
@@ -107,8 +109,17 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   static func porScript(_ uc: WKUserContentController, claro: Bool) {
     uc.removeAllUserScripts()
     let semRec = UserDefaults.standard.bool(forKey: "semRecomendacoes")
+    // 1) Ad blocker — injetado primeiro para limpar a página antes do YouTube desenhar
+    let adblock = recurso("adblock", "js")
+    if !adblock.isEmpty {
+      uc.addUserScript(WKUserScript(source: adblock, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+    // 2) Forçar HTML5 + tema + regras da tela
     let fonte = "if (/(^|\\.)youtube\\.com$/.test(location.hostname)) {\nconst TELA_CLARO = \(claro);\nconst TELA_SEM_REC = \(semRec);\nconst TELA_CSS = \(textoJS(recurso("estilo", "css")));\n\(recurso("tela", "js"))\n}"
     uc.addUserScript(WKUserScript(source: fonte, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    // 3) Script de injeção de ?html5=1 em todos os links do YouTube
+    let html5link = "document.addEventListener('click', function(ev) { var a = ev.target.closest && ev.target.closest('a[href]'); if (!a || !a.href.includes('youtube')) return; if (a.href.indexOf('html5=1') === -1) { a.href += (a.href.indexOf('?') !== -1 ? '&' : '?') + 'html5=1'; } });"
+    uc.addUserScript(WKUserScript(source: html5link, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
   }
 
   var claro: Bool { UserDefaults.standard.bool(forKey: "temaClaro") }
@@ -122,6 +133,10 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     cfg.mediaTypesRequiringUserActionForPlayback = []
     cfg.allowsAirPlayForMediaPlayback = true
     let v = WKWebView(frame: .zero, configuration: cfg)
+    // Picture-in-Picture nativo: configura via KVC (SDK 13 não expõe a propriedade)
+    if #available(macOS 14.0, *) {
+      v.setValue(true, forKey: "allowsPictureInPictureMediaPlayback")
+    }
     v.customUserAgent = AGENTE
     v.allowsBackForwardNavigationGestures = true
     v.allowsMagnification = true
@@ -270,7 +285,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
 
   // ---------- barra de ferramentas (o macOS 26 desenha cada grupo em vidro) ----------
   func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.navegar, .flexibleSpace, .secoes, .flexibleSpace, .cinema, .busca, .tema, .conta]
+    [.navegar, .flexibleSpace, .secoes, .flexibleSpace, .pip, .cinema, .busca, .tema, .conta]
   }
   func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) }
 
@@ -310,6 +325,17 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       item.preferredWidthForSearchField = 260
       busca = item
       return item
+    case .pip:
+      let itemPIP = NSToolbarItem(itemIdentifier: id)
+      itemPIP.label = "Picture-in-Picture"
+      itemPIP.toolTip = "Picture-in-Picture: vídeo flutuante sobre as janelas (⌘P)"
+      itemPIP.image = NSImage(systemSymbolName: "picture.in.picture", accessibilityDescription: "Picture-in-Picture")
+      itemPIP.target = self
+      itemPIP.action = #selector(alternarPIP)
+      itemPIP.isBordered = true
+      botaoPIP = itemPIP
+      botaoPIP?.isEnabled = web.url?.path == "/watch"
+      return itemPIP
     case .cinema:
       let item = NSToolbarItem(itemIdentifier: id)
       item.label = "Modo cinema"
@@ -468,6 +494,41 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     }
   }
 
+  // ---------- Picture-in-Picture: vídeo flutuante sobre as janelas ----------
+  @objc func alternarPIP() { pipAtivo ? sairPIP() : entrarPIP() }
+  func entrarPIP() {
+    guard web.url?.path == "/watch", #available(macOS 14.0, *) else { return }
+    // WKWebView com allowsPictureInPictureMediaPlayback = true suporta PIP nativo via MediaController
+    // Forçar o vídeo a entrar em PIP: pedir ao WebKit
+    web.evaluateJavaScript("""
+      (function() {
+        var v = document.querySelector('video.html5-main-video');
+        if (!v) return false;
+        if (typeof v.requestPictureInPicture === 'function') {
+          v.requestPictureInPicture();
+          return true;
+        }
+        // Tentativa alternativa via WebKit: criar um player PIP nativo
+        return false;
+      })()
+    """) { [weak self] r, _ in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        let ok = (r as? Bool) == true
+        if ok {
+          self.pipAtivo = true
+          self.botaoPIP?.image = NSImage(systemSymbolName: "picture.in.picture.fill", accessibilityDescription: "Picture-in-Picture")
+        }
+      }
+    }
+    // Também: o WebKit do macOS 14+ suporta PIP nativo pelo usuário (clique direito no vídeo)
+  }
+  func sairPIP() {
+    pipAtivo = false
+    botaoPIP?.image = NSImage(systemSymbolName: "picture.in.picture", accessibilityDescription: "Picture-in-Picture")
+  }
+  var pipAtivo = false
+
   // ---------- modo cinema: só o vídeo na janela ----------
   @objc func alternarCinema() { cinema ? sairCinema() : entrarCinema() }
   func entrarCinema() {
@@ -541,6 +602,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
 
   func marcarSecao() {
     guard let u = web.url else { return }
+    botaoPIP?.isEnabled = u.path == "/watch"
     botaoCinema?.isEnabled = u.path == "/watch"
     if cinema && u.path != "/watch" { sairCinema() }
     secoes.selectedSegment = abasVisiveis.firstIndex(where: { $0.caminho == abaAtual }) ?? -1
@@ -819,7 +881,8 @@ final class Delegado: NSObject, NSApplicationDelegate {
     let abas = NSMenuItem(title: "Abas na Barra", action: nil, keyEquivalent: "")
     abas.submenu = janela.menuDeAbas()
     ver += [abas]
-    ver += [.separator(), item("Modo Cinema", #selector(Janela.alternarCinema), "c", [.command, .shift]),
+    ver += [.separator(), item("Picture-in-Picture", #selector(Janela.alternarPIP), "p", [.command]),
+            item("Modo Cinema", #selector(Janela.alternarCinema), "c", [.command, .shift]),
             item("Aumentar", #selector(Janela.aumentarZoom), "+"),
             { let i = item("Aumentar ", #selector(Janela.aumentarZoom), "="); i.isHidden = true; i.allowsKeyEquivalentWhenHidden = true; return i }(),
             item("Diminuir", #selector(Janela.diminuirZoom), "-"),

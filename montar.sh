@@ -13,7 +13,7 @@ APPB="$OBRA/$NOME.app"
 RES="$APPB/Contents/Resources"
 mkdir -p "$APPB/Contents/MacOS" "$RES/pt-BR.lproj"
 cp -R "$AQUI/fonte" "$AQUI/web" "$AQUI/icone.svg" "$AQUI/Info.plist" "$OBRA/"
-cp "$OBRA/web/estilo.css" "$OBRA/web/tela.js" "$RES/"
+cp "$OBRA/web/estilo.css" "$OBRA/web/tela.js" "$OBRA/web/adblock.js" "$RES/"
 cp "$OBRA/Info.plist" "$APPB/Contents/Info.plist"
 touch "$RES/pt-BR.lproj/InfoPlist.strings"
 

@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<?xml version='1.0' encoding='utf-8'?>
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
@@ -10,8 +9,8 @@
 	<string>Brisa</string>
 	<key>CFBundleIconFile</key>
 	<string>icone</string>
-	<key>CFBundleIdentifier</key>
-	<string>app.brisa.mac</string>
+	<key>1.1.0</key>
+	<string>4</string>
 	<key>CFBundleName</key>
 	<string>Brisa</string>
 	<key>CFBundlePackageType</key>
@@ -25,7 +24,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>
-	<true/>
+	<true />
 	<key>NSHumanReadableCopyright</key>
 	<string>Código aberto, licença MIT. Não é afiliado ao YouTube nem ao Google; YouTube é marca do Google LLC.</string>
 </dict>
