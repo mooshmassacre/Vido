@@ -4,6 +4,8 @@
 
 Um jeito calmo de assistir YouTube no Mac.
 
+![O Brisa aberto nas Inscrições: grade com os vídeos mais novos dos canais assinados](docs/inscricoes.png)
+
 O Brisa é um app nativo do macOS que abre o YouTube numa janela limpa, no estilo dos apps da Apple: a página inicial é o feed das suas inscrições, os Shorts não aparecem e o vídeo ganha espaço. No macOS 26, a barra de cima usa o Liquid Glass do sistema.
 
 > O Brisa não é afiliado ao YouTube nem ao Google. YouTube é marca do Google LLC. O app mostra o site do YouTube, com a sua conta, dentro de uma janela própria.
