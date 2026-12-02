@@ -29,6 +29,14 @@ func hostDeDentro(_ host: String?) -> Bool {
   return dentro.contains { h == $0 || h.hasSuffix("." + $0) }
 }
 
+// Endereço que veio de link de página (descrição, comentário, janela nova) só sai do app se for da web
+// ou de e-mail. Sem esse filtro, um link como youtube.com/redirect?q=file:///...app abria qualquer app
+// ou arquivo do Mac sem perguntar. Falha apontada pelo vinicius1209 (PR #1), corrigida na 1.0.1.
+func abrirForaDoApp(_ u: URL) {
+  guard let esquema = u.scheme?.lowercased(), ["http", "https", "mailto"].contains(esquema) else { return }
+  NSWorkspace.shared.open(u)
+}
+
 func recurso(_ nome: String, _ ext: String) -> String {
   guard let u = Bundle.main.url(forResource: nome, withExtension: ext),
         let s = try? String(contentsOf: u, encoding: .utf8) else { return "" }
@@ -684,7 +692,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     if hostDeDentro(u.host), u.path == "/redirect",
        let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value,
        let fora = URL(string: q) {
-      NSWorkspace.shared.open(fora); decisionHandler(.cancel); return
+      abrirForaDoApp(fora); decisionHandler(.cancel); return
     }
     // Shorts abre como vídeo normal
     if hostDeDentro(u.host), u.path.hasPrefix("/shorts/") {
@@ -694,7 +702,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       return
     }
     if !hostDeDentro(u.host), u.scheme == "http" || u.scheme == "https" {
-      NSWorkspace.shared.open(u); decisionHandler(.cancel); return
+      abrirForaDoApp(u); decisionHandler(.cancel); return
     }
     decisionHandler(.allow)
   }
@@ -702,7 +710,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   // janelas novas (target=_blank): YouTube e Google ficam aqui, o resto vai pro navegador
   func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for acao: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
     if let u = acao.request.url {
-      if hostDeDentro(u.host) { w.load(URLRequest(url: u)) } else { NSWorkspace.shared.open(u) }
+      if hostDeDentro(u.host) { w.load(URLRequest(url: u)) } else { abrirForaDoApp(u) }
     }
     return nil
   }
