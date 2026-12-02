@@ -1,0 +1,740 @@
+/* Tela: o YouTube com cara de Apple TV.
+   Entra por cima do youtube.com dentro do app. A barra de cima é nativa (Swift),
+   então o cabeçalho e o menu lateral do YouTube somem e a página ganha o espaço todo. */
+
+:root {
+  --tela-vao-linha: 32px;        /* vão entre as linhas da grade, igual em todas as páginas */
+  --tela-topo: 52px;              /* altura da barra nativa; o Swift atualiza */
+  --tela-fundo: #0a0a0d;
+  --tela-cartao: #17171c;
+  --tela-linha: rgba(255,255,255,.08);
+  --tela-texto: #f5f5f7;
+  --tela-texto-2: rgba(235,235,245,.6);
+  --tela-raio: 14px;
+  --tela-fonte: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --tela-fonte-titulo: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+
+  /* cores do próprio YouTube, puxadas pro escuro da Apple */
+  --yt-spec-base-background: var(--tela-fundo) !important;
+  --yt-spec-raised-background: var(--tela-cartao) !important;
+  --yt-spec-menu-background: #1d1d23 !important;
+  --yt-spec-general-background-a: var(--tela-fundo) !important;
+  --yt-spec-general-background-b: var(--tela-fundo) !important;
+  --yt-spec-general-background-c: var(--tela-fundo) !important;
+  --yt-spec-text-primary: var(--tela-texto) !important;
+  --yt-spec-text-secondary: var(--tela-texto-2) !important;
+  --yt-spec-10-percent-layer: var(--tela-linha) !important;
+  --ytd-masthead-height: var(--tela-topo) !important;
+  --ytd-toolbar-height: var(--tela-topo) !important;
+}
+
+/* tema claro: o botão de sol/lua na barra liga html[tela-claro] */
+html[tela-claro] {
+  --tela-fundo: #f5f5f7;
+  --tela-cartao: #ffffff;
+  --tela-linha: rgba(0,0,0,.08);
+  --tela-texto: #1d1d1f;
+  --tela-texto-2: rgba(60,60,67,.62);
+  --tela-faixa: 245,245,247;
+  --tela-rolagem: rgba(0,0,0,.18);
+  --yt-spec-menu-background: rgba(255,255,255,.85) !important;
+}
+:root { --tela-faixa: 10,10,13; --tela-rolagem: rgba(255,255,255,.14); }
+
+html, body, ytd-app {
+  background: var(--tela-fundo) !important;
+  color-scheme: dark;
+}
+html[tela-claro], html[tela-claro] body { color-scheme: light; }
+
+/* fonte do sistema em tudo (os ícones do YouTube são SVG, não fonte) */
+*, *::before, *::after {
+  font-family: var(--tela-fonte) !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- cabeçalho e menu lateral do YouTube: fora ---------- */
+#masthead-container, ytd-masthead,
+tp-yt-app-drawer#guide, #guide, ytd-mini-guide-renderer,
+#frosted-glass, ytd-popup-container ytd-guide-renderer {
+  display: none !important;
+}
+ytd-app[mini-guide-visible] ytd-page-manager,
+ytd-app[guide-persistent-and-visible] ytd-page-manager,
+ytd-page-manager {
+  margin-left: 0 !important;
+  margin-top: var(--tela-topo) !important;
+}
+ytd-app { --ytd-app-fullerscreen-scrollbar-width: 0px; }
+
+/* faixa escura atrás da barra nativa, pro conteúdo sumir por baixo do vidro */
+body::before {
+  content: "";
+  position: fixed; inset: 0 0 auto 0;
+  height: calc(var(--tela-topo) + 18px);
+  background: linear-gradient(to bottom, rgba(var(--tela-faixa),.92) 0%, rgba(var(--tela-faixa),.75) 60%, rgba(var(--tela-faixa),0) 100%);
+  z-index: 2020;
+  pointer-events: none;
+}
+body.tela-tela-cheia::before { display: none; }
+
+/* ---------- Shorts: fora de tudo ---------- */
+ytd-reel-shelf-renderer,
+ytd-rich-shelf-renderer[is-shorts],
+ytd-rich-section-renderer:has(> #content > ytd-rich-shelf-renderer[is-shorts]),
+grid-shelf-view-model:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2),
+ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2,
+ytd-rich-item-renderer:has(a[href^="/shorts/"]),
+ytd-video-renderer:has(a#thumbnail[href^="/shorts/"]),
+yt-lockup-view-model:has(> div > a[href^="/shorts/"]),
+yt-tab-shape[tab-title="Shorts"],
+tp-yt-paper-tab:has(> .tab-content[title="Shorts"]),
+yt-chip-cloud-chip-renderer:has(yt-formatted-string[title="Shorts"]) {
+  display: none !important;
+}
+
+/* ---------- capas: cantos redondos e o "levantar" do Apple TV ---------- */
+ytd-thumbnail, yt-thumbnail-view-model, a#thumbnail, .yt-lockup-view-model-wiz__content-image,
+ytd-thumbnail #thumbnail, yt-image img, ytd-thumbnail img {
+  border-radius: var(--tela-raio) !important;
+}
+ytd-rich-item-renderer ytd-thumbnail,
+ytd-rich-item-renderer yt-thumbnail-view-model,
+ytd-rich-item-renderer a.yt-lockup-view-model__content-image,
+ytd-rich-item-renderer .yt-lockup-view-model-wiz__content-image,
+ytd-video-renderer ytd-thumbnail,
+#secondary yt-lockup-view-model yt-thumbnail-view-model,
+#secondary ytd-compact-video-renderer ytd-thumbnail {
+  transition: transform .28s cubic-bezier(.2,.8,.2,1), box-shadow .28s ease;
+  border-radius: var(--tela-raio) !important;
+  overflow: hidden;
+}
+ytd-rich-item-renderer:hover ytd-thumbnail,
+ytd-rich-item-renderer:hover yt-thumbnail-view-model,
+ytd-rich-item-renderer:hover a.yt-lockup-view-model__content-image,
+ytd-rich-item-renderer:hover .yt-lockup-view-model-wiz__content-image,
+ytd-video-renderer:hover ytd-thumbnail,
+#secondary yt-lockup-view-model:hover yt-thumbnail-view-model,
+#secondary ytd-compact-video-renderer:hover ytd-thumbnail {
+  transform: scale(1.045) translateY(-3px);
+  box-shadow: 0 22px 40px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06);
+}
+/* sem a prévia em movimento por cima da capa: a capa é a vitrine */
+ytd-video-preview, #video-preview, #mouseover-overlay, ytd-moving-thumbnail-renderer,
+.ytInlinePlayerControlsTopLeftControls { display: none !important; }
+
+/* título do vídeo e linha de dados */
+#video-title, .yt-lockup-metadata-view-model-wiz__title, .yt-lockup-metadata-view-model__title,
+h3.yt-lockup-metadata-view-model__heading-reset a {
+  font-family: var(--tela-fonte-titulo) !important;
+  font-weight: 600 !important;
+  letter-spacing: -.01em;
+  color: var(--tela-texto) !important;
+}
+#metadata-line, .yt-content-metadata-view-model-wiz__metadata-text,
+.yt-content-metadata-view-model__metadata-text, ytd-channel-name a {
+  color: var(--tela-texto-2) !important;
+}
+
+/* ---------- grade (Inscrições, canal, histórico) ---------- */
+ytd-browse {
+  padding-top: 8px;
+}
+/* ---------- grade adaptável: cabem quantas colunas a largura deixar, de 1 a 6 ----------
+   O Swift calcula --tela-colunas pela largura da janela (cartão de pelo menos 380 px).
+   Fazer isso só no CSS (auto-fill com min/max e porcentagem) não funciona no motor do Safari: dá 1 coluna sempre. 
+   Não mexer em --ytd-rich-grid-items-per-row nem na largura do renderer: o YouTube calcula a grade
+   por esses números e, se forem forçados, não desenha nenhum vídeo (testado em 2026-11-27).
+   Aqui a grade é refeita por cima, só no layout. */
+ytd-browse ytd-rich-grid-renderer > #contents {
+  display: grid !important;
+  grid-template-columns: repeat(var(--tela-colunas, 3), minmax(0, 1fr));
+  column-gap: 40px;
+  row-gap: var(--tela-vao-linha);
+  padding: 8px 56px 40px !important;
+  box-sizing: border-box;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+ytd-browse ytd-rich-grid-renderer > #contents > ytd-rich-grid-row,
+ytd-browse ytd-rich-grid-renderer > #contents > ytd-rich-grid-row > #contents {
+  display: contents !important;
+}
+/* "Mais relevantes" e outras prateleiras no meio de Inscrições: fora, fica só a lista por data */
+ytd-browse[page-subtype="subscriptions"] ytd-rich-grid-renderer > #contents > ytd-rich-section-renderer {
+  display: none !important;
+}
+ytd-browse ytd-rich-grid-renderer > #contents > ytd-rich-item-renderer,
+ytd-browse ytd-rich-grid-renderer > #contents > ytd-rich-grid-row > #contents > ytd-rich-item-renderer {
+  width: auto !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+ytd-browse ytd-rich-grid-renderer > #contents > ytd-rich-section-renderer,
+ytd-browse ytd-rich-grid-renderer > #contents > ytd-continuation-item-renderer,
+ytd-browse ytd-rich-grid-renderer > #contents > :not(ytd-rich-item-renderer):not(ytd-rich-grid-row) {
+  grid-column: 1 / -1;
+  margin: 0 !important;
+}
+/* título maior nos cartões de vídeo da grade */
+ytd-browse ytd-rich-grid-renderer .ytLockupMetadataViewModelTitle,
+ytd-browse ytd-rich-grid-renderer #video-title {
+  font-size: 16px !important; line-height: 22px !important;
+}
+ytd-browse ytd-rich-grid-renderer .ytContentMetadataViewModelMetadataText { font-size: 13px !important; }
+
+ytd-browse[page-subtype="subscriptions"] ytd-rich-grid-renderer > #header,
+ytd-browse[page-subtype="subscriptions"] ytd-rich-grid-renderer > #title-container {
+  display: none !important;
+}
+
+
+/* ---------- página do vídeo: player em cima, comentários e recomendações lado a lado embaixo ---------- */
+/* A área do player segue o formato do vídeo (o YouTube põe a proporção em --ytd-watch-flexy-width-ratio
+   e --ytd-watch-flexy-height-ratio; sem elas, 16:9). Vai de borda a borda; se a janela for baixa,
+   o player diminui pra caber e fica centralizado. Assim não sobra faixa preta embaixo nem dos lados. */
+ytd-watch-flexy #full-bleed-container {
+  background: transparent !important;
+  width: min(100%, calc((100vh - var(--tela-topo) - 72px) * var(--ytd-watch-flexy-width-ratio, 16) / var(--ytd-watch-flexy-height-ratio, 9))) !important;
+  aspect-ratio: var(--ytd-watch-flexy-width-ratio, 16) / var(--ytd-watch-flexy-height-ratio, 9);
+  height: auto !important; min-height: 0 !important; max-height: none !important;
+  margin: 0 auto !important;
+}
+ytd-watch-flexy #full-bleed-container #player-full-bleed-container,
+ytd-watch-flexy #full-bleed-container #player-container,
+ytd-watch-flexy #full-bleed-container #movie_player {
+  width: 100% !important; height: 100% !important; max-height: none !important; min-height: 0 !important;
+}
+ytd-watch-flexy[theater] #columns,
+ytd-watch-flexy #columns {
+  max-width: 1720px !important;
+  margin: 0 auto !important;
+  padding: 0 44px !important;
+  box-sizing: border-box;
+  gap: 40px;
+}
+ytd-watch-flexy[theater] #primary { padding-top: 26px !important; min-width: 0 !important; }
+ytd-watch-flexy[theater] #secondary {
+  width: 420px !important; min-width: 420px !important; max-width: 420px !important;
+  padding-top: 26px !important; padding-right: 0 !important;
+}
+@media (max-width: 1100px) {
+  ytd-watch-flexy[theater] #secondary { width: 340px !important; min-width: 340px !important; }
+}
+
+/* "A seguir" em cima das recomendações, só por estilo */
+ytd-watch-flexy #secondary-inner::before {
+  content: "A seguir";
+  display: block;
+  font-family: var(--tela-fonte-titulo);
+  font-size: 22px; font-weight: 700; letter-spacing: -.015em;
+  color: var(--tela-texto);
+  margin: 0 0 16px;
+}
+
+/* título do vídeo grande */
+ytd-watch-metadata h1, ytd-watch-metadata #title h1 yt-formatted-string {
+  font-family: var(--tela-fonte-titulo) !important;
+  font-size: 28px !important; line-height: 34px !important;
+  font-weight: 700 !important; letter-spacing: -.02em;
+}
+/* descrição em cartão de vidro */
+ytd-watch-metadata #description, #description.ytd-watch-metadata {
+  background: rgba(255,255,255,.06) !important;
+  border-radius: var(--tela-raio) !important;
+  border: 1px solid var(--tela-linha);
+}
+/* botões (curtir, compartilhar...) em pílula */
+ytd-watch-metadata yt-button-shape button, ytd-watch-metadata .yt-spec-button-shape-next--tonal {
+  background: rgba(255,255,255,.09) !important;
+  border-radius: 999px !important;
+}
+ytd-watch-metadata .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono {
+  background: var(--tela-texto) !important; color: #000 !important;
+}
+
+/* recomendações: cada item vira um cartão mais arejado */
+#secondary #related yt-lockup-view-model,
+#secondary #related ytd-compact-video-renderer {
+  margin-bottom: 14px !important;
+}
+#secondary yt-chip-cloud-renderer, #secondary #chips { margin-bottom: 14px; }
+
+/* comentários */
+ytd-comments#comments { margin-top: 32px !important; }
+ytd-comments-header-renderer #title { margin-bottom: 18px !important; }
+ytd-comment-thread-renderer { margin-bottom: 18px !important; }
+#content-text { line-height: 1.5 !important; }
+
+/* sem o anúncio de patrocínio e o banner de "experimente o Premium" ao lado */
+ytd-merch-shelf-renderer, ytd-mealbar-promo-renderer, ytd-statement-banner-renderer,
+ytd-banner-promo-renderer, #masthead-ad, ytd-popup-container yt-mealbar-promo-renderer,
+tp-yt-iron-overlay-backdrop + ytd-mealbar-promo-renderer { display: none !important; }
+
+/* ---------- busca ---------- */
+ytd-search ytd-two-column-search-results-renderer {
+  padding: 8px 44px 0 !important;
+  max-width: 1280px; margin: 0 auto;
+}
+ytd-search ytd-video-renderer { margin-top: 20px !important; }
+
+/* ---------- player ---------- */
+.ytp-chrome-bottom { }
+.ytp-progress-bar-container .ytp-play-progress,
+.ytp-swatch-background-color { background: #fff !important; }
+.ytp-scrubber-button { background: #fff !important; }
+
+/* ---------- barras de rolagem finas ---------- */
+/* sem barra de rolagem em lugar nenhum: a rolagem continua pelo trackpad e pelo mouse */
+html, body, * { scrollbar-width: none !important; }
+::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; background: transparent !important; }
+
+/* ---------- Liquid Glass na parte web, pra conversar com a barra nativa ---------- */
+:root {
+  --tela-vidro: rgba(255,255,255,.075);
+  --tela-vidro-forte: rgba(40,40,48,.55);
+  --tela-vidro-borda: rgba(255,255,255,.14);
+  --tela-vidro-brilho: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.05), 0 8px 24px rgba(0,0,0,.28);
+}
+ytd-watch-metadata yt-button-shape button, ytd-watch-metadata .yt-spec-button-shape-next--tonal,
+ytd-watch-metadata #description, #description.ytd-watch-metadata,
+ytd-comments-header-renderer #simple-box, ytd-commentbox,
+ytd-subscribe-button-renderer button, yt-subscribe-button-view-model button {
+  background: var(--tela-vidro) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--tela-vidro-borda) !important;
+  box-shadow: var(--tela-vidro-brilho) !important;
+}
+ytd-watch-metadata .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono,
+ytd-subscribe-button-renderer .yt-spec-button-shape-next--filled {
+  background: rgba(255,255,255,.92) !important;
+  color: #000 !important;
+}
+ytd-commentbox, ytd-comments-header-renderer #simple-box { border-radius: 20px !important; padding: 12px 14px !important; }
+
+/* menus e janelinhas do YouTube em vidro escuro */
+tp-yt-iron-dropdown ytd-menu-popup-renderer, ytd-multi-page-menu-renderer,
+tp-yt-paper-dialog, yt-sheet-view-model, .yt-contextual-sheet-layout-wiz,
+ytd-popup-container tp-yt-iron-dropdown > #contentWrapper > * {
+  background: var(--tela-vidro-forte) !important;
+  -webkit-backdrop-filter: blur(40px) saturate(190%) !important;
+  backdrop-filter: blur(40px) saturate(190%) !important;
+  border: 1px solid var(--tela-vidro-borda) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--tela-vidro-brilho), 0 30px 60px rgba(0,0,0,.5) !important;
+}
+
+/* controles do player num vidro sobre o vídeo */
+.ytp-chrome-bottom {
+  border-radius: 22px;
+}
+.ytp-gradient-bottom { opacity: .6; }
+.ytp-tooltip-text-wrapper, .ytp-popup, .ytp-settings-menu {
+  background: var(--tela-vidro-forte) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(180%) !important;
+  backdrop-filter: blur(30px) saturate(180%) !important;
+  border: 1px solid var(--tela-vidro-borda) !important;
+  border-radius: 16px !important;
+}
+
+
+/* ---------- títulos das páginas: fora (a aba da barra nativa já diz onde se está) ----------
+   Página de canal (page-subtype="channels") fica com o cabeçalho: lá ele tem a capa e o botão de inscrever. */
+ytd-browse:not([page-subtype="channels"]) > #header,
+ytd-browse:not([page-subtype="channels"]) > yt-page-header-renderer,
+ytd-browse[page-subtype="history"] ytd-item-section-renderer:first-child > #header > ytd-item-section-header-renderer[title-style="ITEM_SECTION_HEADER_TITLE_STYLE_PAGE_TITLE"] {
+  display: none !important;
+}
+
+/* ---------- playlists (Assistir mais tarde e as outras): grade igual a Inscrições ---------- */
+ytd-browse[page-subtype="playlist"] > #header,
+ytd-browse[page-subtype="playlist"] ytd-playlist-header-renderer,
+ytd-browse[page-subtype="playlist"] ytd-playlist-sidebar-renderer,
+ytd-browse[page-subtype="playlist"] ytd-alert-with-button-renderer {
+  display: none !important;
+}
+ytd-browse[page-subtype="playlist"] ytd-two-column-browse-results-renderer,
+ytd-browse[page-subtype="playlist"] ytd-two-column-browse-results-renderer > #primary {
+  margin: 0 !important; padding: 0 !important;
+  width: 100% !important; max-width: none !important;
+}
+/* formato novo do YouTube (cartões yt-lockup-view-model) e formato antigo (ytd-playlist-video-renderer) */
+ytd-browse[page-subtype="playlist"] #primary yt-item-section-renderer > #contents:has(> div > yt-lockup-view-model),
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-list-renderer > #contents {
+  display: grid !important;
+  grid-template-columns: repeat(var(--tela-colunas, 3), minmax(0, 1fr));
+  column-gap: 40px; row-gap: var(--tela-vao-linha);
+  padding: 24px 56px 40px !important;
+  box-sizing: border-box; width: 100% !important;
+}
+ytd-browse[page-subtype="playlist"] #primary yt-item-section-renderer > #contents > div { min-width: 0; }
+ytd-browse[page-subtype="playlist"] #primary yt-item-section-renderer > #contents > :not(div),
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-list-renderer > #contents > :not(ytd-playlist-video-renderer) {
+  grid-column: 1 / -1;
+}
+ytd-browse[page-subtype="playlist"] #primary yt-item-section-renderer > #contents > div > yt-lockup-view-model,
+ytd-browse[page-subtype="playlist"] #primary yt-lockup-view-model .ytLockupViewModelHost {
+  width: 100% !important; max-width: none !important;
+}
+ytd-browse[page-subtype="playlist"] #primary yt-lockup-view-model .ytLockupViewModelHorizontal {
+  flex-direction: column !important; align-items: stretch !important;
+}
+ytd-browse[page-subtype="playlist"] #primary yt-lockup-view-model a.ytLockupViewModelContentImage {
+  width: 100% !important; max-width: none !important; margin: 0 0 12px !important;
+}
+ytd-browse[page-subtype="playlist"] #primary yt-lockup-view-model .ytLockupViewModelMetadata { width: 100% !important; }
+/* formato antigo: a linha vira cartão em pé */
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer {
+  display: block !important; position: relative;
+  padding: 0 !important; margin: 0 !important;
+  background: none !important; border: 0 !important; min-width: 0;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #index-container,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #reorder { display: none !important; }
+/* caixa em bloco, não flexível: flexível ela crescia sozinha e deixava ~60 px vazios embaixo do cartão */
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #content,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #container {
+  display: block !important; height: auto !important;
+  width: 100% !important;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer ytd-thumbnail {
+  width: 100% !important; height: auto !important; aspect-ratio: 16 / 9;
+  margin: 0 0 12px !important; flex: none !important;
+  border-radius: var(--tela-raio) !important; overflow: hidden;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer ytd-thumbnail a#thumbnail,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer ytd-thumbnail img {
+  width: 100% !important; height: 100% !important; object-fit: cover;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #meta { padding-right: 36px !important; }
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #video-title {
+  font-size: 16px !important; line-height: 22px !important;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #menu {
+  position: absolute !important; right: -6px; bottom: auto; top: calc((100% - 60px));
+}
+
+
+/* ---------- ajustes do tema claro ---------- */
+html[tela-claro] {
+  --tela-vidro: rgba(255,255,255,.6);
+  --tela-vidro-forte: rgba(250,250,252,.72);
+  --tela-vidro-borda: rgba(0,0,0,.08);
+  --tela-vidro-brilho: inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(0,0,0,.03), 0 8px 24px rgba(0,0,0,.08);
+}
+html[tela-claro] ytd-watch-metadata yt-button-shape button, html[tela-claro] ytd-watch-metadata .yt-spec-button-shape-next--tonal {
+  background: rgba(0,0,0,.05) !important;
+  color: var(--tela-texto) !important;
+}
+html[tela-claro] ytd-watch-metadata .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono,
+html[tela-claro] ytd-subscribe-button-renderer .yt-spec-button-shape-next--filled {
+  background: #1d1d1f !important; color: #fff !important;
+}
+html[tela-claro] ytd-watch-metadata #description, html[tela-claro] #description.ytd-watch-metadata {
+  background: rgba(0,0,0,.04) !important;
+}
+html[tela-claro] ytd-rich-item-renderer:hover yt-thumbnail-view-model,
+html[tela-claro] ytd-rich-item-renderer:hover ytd-thumbnail {
+  box-shadow: 0 22px 40px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.04);
+}
+
+/* ---------- cor do texto nos cartões de vídeo ----------
+   O YouTube pinta o título com uma cor guardada no próprio cartão (não segue o tema),
+   então aqui o título segue o tema e o resto (canal, visualizações, data) fica num cinza discreto. */
+:root { --tela-texto-3: rgba(235,235,245,.5); }
+html[tela-claro] { --tela-texto-3: rgba(60,60,67,.5); }
+.ytLockupMetadataViewModelTitle, .ytLockupMetadataViewModelTitle *,
+.yt-lockup-metadata-view-model__title, .yt-lockup-metadata-view-model__title *,
+#video-title, #video-title yt-formatted-string {
+  color: var(--tela-texto) !important;
+}
+.ytContentMetadataViewModelMetadataText, .ytContentMetadataViewModelMetadataRow, .ytContentMetadataViewModelMetadataRow a,
+.yt-content-metadata-view-model__metadata-text, .yt-content-metadata-view-model__metadata-row a,
+ytd-video-meta-block #metadata-line span, ytd-video-meta-block ytd-channel-name a,
+ytd-playlist-video-renderer #byline-container, ytd-playlist-video-renderer #video-info span,
+ytd-playlist-video-renderer ytd-channel-name a {
+  color: var(--tela-texto-3) !important;
+}
+
+/* ---------- Assistir mais tarde: cartão com o mesmo acabamento de Inscrições ---------- */
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer { container-type: inline-size; }
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer:hover,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer[selected] {
+  background: none !important;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer ytd-thumbnail {
+  transition: transform .28s cubic-bezier(.2,.8,.2,1), box-shadow .28s ease;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer:hover ytd-thumbnail {
+  transform: scale(1.045) translateY(-3px);
+  box-shadow: 0 22px 40px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06);
+}
+html[tela-claro] ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer:hover ytd-thumbnail {
+  box-shadow: 0 22px 40px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.04);
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #hover-overlays,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer ytd-thumbnail-overlay-now-playing-renderer,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #engagement-bar,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #offer-button {
+  display: none !important;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #meta { padding: 0 36px 0 2px !important; }
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer h3 { margin: 0 0 4px !important; }
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #video-title {
+  font-family: var(--tela-fonte-titulo) !important;
+  font-size: 16px !important; line-height: 22px !important; font-weight: 600 !important;
+  max-height: 44px; -webkit-line-clamp: 2;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #byline-container,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #byline-container *,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #metadata-line,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #metadata-line *,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #additional-metadata-line * {
+  font-size: 13px !important; line-height: 18px !important;
+  color: var(--tela-texto-3) !important;
+}
+/* os três pontinhos na altura do título, como nos cartões de Inscrições */
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #menu {
+  position: absolute !important; right: -8px !important; bottom: auto !important;
+  top: calc(100cqw * 9 / 16 + 4px) !important;
+}
+/* "Data de inclusão" alinhado com a grade */
+ytd-browse[page-subtype="playlist"] ytd-item-section-renderer > #header {
+  padding: 20px 56px 0 !important; background: transparent !important;
+}
+
+/* foto do canal no cartão do Assistir mais tarde (o tela.js põe), no lugar dela em Inscrições */
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #meta { padding-left: 48px !important; }
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #meta { position: relative !important; }
+ytd-playlist-video-renderer #meta > a.tela-avatar {
+  position: absolute; left: 0; top: 0;
+  width: 36px; height: 36px; border-radius: 50%;
+  overflow: hidden; background: var(--tela-linha);
+}
+ytd-playlist-video-renderer #meta > a.tela-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+ytd-playlist-video-renderer #meta > a.tela-avatar img:not([src]) { visibility: hidden; }
+
+/* menus do player (botão direito, engrenagem, dicas): o texto do player é sempre branco,
+   então o vidro dele fica escuro nos dois temas */
+.ytp-popup, .ytp-contextmenu, .ytp-settings-menu, .ytp-tooltip-text-wrapper,
+html[tela-claro] .ytp-popup, html[tela-claro] .ytp-contextmenu,
+html[tela-claro] .ytp-settings-menu, html[tela-claro] .ytp-tooltip-text-wrapper {
+  background: rgba(28,28,32,.72) !important;
+  border-color: rgba(255,255,255,.12) !important;
+  color: #fff !important;
+}
+
+/* ---------- modo cinema: só o vídeo na janela ---------- */
+html[tela-cinema], html[tela-cinema] body { overflow: hidden !important; }
+html[tela-cinema] body::before { display: none !important; }
+html[tela-cinema] ytd-watch-flexy #full-bleed-container {
+  position: fixed !important; inset: 0 !important;
+  width: 100vw !important; height: 100vh !important;
+  max-height: none !important; min-height: 0 !important;
+  z-index: 2100 !important; background: #000 !important;
+}
+html[tela-cinema] ytd-watch-flexy #player-full-bleed-container,
+html[tela-cinema] ytd-watch-flexy #player-full-bleed-container #player-container,
+html[tela-cinema] #movie_player {
+  width: 100% !important; height: 100% !important; max-height: none !important;
+  border-radius: 0 !important;
+}
+/* os controles do YouTube saem; ficam os do Tela */
+html[tela-cinema] #movie_player .ytp-chrome-bottom,
+html[tela-cinema] #movie_player .ytp-chrome-top,
+html[tela-cinema] #movie_player .ytp-gradient-bottom,
+html[tela-cinema] #movie_player .ytp-gradient-top,
+html[tela-cinema] #movie_player .ytp-pause-overlay,
+html[tela-cinema] #movie_player .ytp-ce-element,
+html[tela-cinema] #movie_player .ytp-cards-teaser,
+html[tela-cinema] #movie_player .ytp-paid-content-overlay,
+html[tela-cinema] #movie_player .ytp-bezel,
+html[tela-cinema] #movie_player .ytp-watermark,
+html[tela-cinema] #movie_player .ytp-overlay-bottom-right { display: none !important; }
+html[tela-cinema] #movie_player .ytp-caption-window-container { bottom: 4% !important; }
+
+#tela-cinema { display: none; }
+html[tela-cinema] #tela-cinema {
+  display: flex; flex-direction: column; justify-content: space-between;
+  position: fixed; inset: 0; z-index: 2200;
+  font-family: var(--tela-fonte); color: #fff;
+  cursor: none;
+}
+html[tela-cinema][tela-cinema-controles] #tela-cinema { cursor: default; }
+#tela-cinema > div {
+  opacity: 0; transition: opacity .35s ease, transform .35s ease;
+  pointer-events: none;
+}
+html[tela-cinema][tela-cinema-controles] #tela-cinema > div { opacity: 1; pointer-events: auto; }
+/* sombra suave em cima e embaixo pra ler o texto sobre qualquer vídeo */
+html[tela-cinema][tela-cinema-controles] #tela-cinema {
+  background: linear-gradient(to bottom, rgba(0,0,0,.55) 0%, rgba(0,0,0,0) 22%, rgba(0,0,0,0) 70%, rgba(0,0,0,.6) 100%);
+}
+#tela-cinema button {
+  appearance: none; border: 0; cursor: pointer; color: #fff;
+  display: grid; place-items: center;
+  background: rgba(255,255,255,.14);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.06), 0 10px 30px rgba(0,0,0,.35);
+  border-radius: 50%;
+  transition: transform .18s ease, background .18s ease;
+}
+#tela-cinema button:hover { background: rgba(255,255,255,.24); transform: scale(1.06); }
+#tela-cinema button:active { transform: scale(.96); }
+#tela-cinema svg { fill: currentColor; width: 55%; height: 55%; }
+#tela-cinema svg text { font: 700 6.2px -apple-system, sans-serif; fill: currentColor; }
+
+.tc-topo { display: flex; align-items: center; gap: 16px; padding: 44px 48px 0; }
+.tc-sair { width: 40px; height: 40px; flex: none; }
+.tc-titulo {
+  font-family: var(--tela-fonte-titulo); font-size: 20px; font-weight: 600; letter-spacing: -.01em;
+  text-shadow: 0 1px 12px rgba(0,0,0,.5);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tc-meio { display: flex; align-items: center; justify-content: center; gap: 44px; flex: 1; }
+.tc-pulo { width: 64px; height: 64px; }
+.tc-play { width: 92px; height: 92px; }
+.tc-play svg { width: 46%; height: 46%; }
+
+.tc-base { display: flex; align-items: center; gap: 16px; padding: 0 48px 40px; font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 500; }
+.tc-agora, .tc-resta { min-width: 52px; text-shadow: 0 1px 8px rgba(0,0,0,.5); }
+.tc-resta { text-align: right; }
+.tc-trilho {
+  position: relative; flex: 1; height: 6px; border-radius: 6px; cursor: pointer;
+  background: rgba(255,255,255,.22);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  transition: height .15s ease;
+}
+.tc-trilho:hover { height: 10px; }
+.tc-feito { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: rgba(255,255,255,.92); }
+.tc-bola {
+  position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; transform: translate(-50%, -50%) scale(0); transition: transform .15s ease;
+  box-shadow: 0 2px 8px rgba(0,0,0,.4);
+}
+.tc-trilho:hover .tc-bola { transform: translate(-50%, -50%) scale(1); }
+
+
+/* ---------- leveza ----------
+   O fundo que o próprio YouTube acende atrás do cartão no hover briga com o "levantar" do Tela. */
+/* venha pelo atributo antigo ou pela classe nova, o cartão nunca ganha fundo nem contorno */
+ytd-rich-item-renderer, ytd-rich-item-renderer[rich-grid-hover-highlight], .ytdRichItemRendererRichGridHoverHighlight {
+  background: none !important; background-color: transparent !important;
+  box-shadow: none !important; outline: none !important;
+}
+/* comentário fora da tela não precisa ser desenhado (nos cartões de vídeo isso cortaria o "levantar" da capa) */
+ytd-comment-thread-renderer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+/* brilho da cor do vídeo na sombra da capa (a cor vem do próprio YouTube, o tela.js põe em --tela-brilho) */
+ytd-rich-item-renderer:hover yt-thumbnail-view-model,
+ytd-rich-item-renderer:hover ytd-thumbnail {
+  box-shadow: 0 24px 50px rgba(var(--tela-brilho, 0,0,0), .6), 0 0 0 1px rgba(var(--tela-brilho, 255,255,255), .18) !important;
+}
+html[tela-claro] ytd-rich-item-renderer:hover yt-thumbnail-view-model,
+html[tela-claro] ytd-rich-item-renderer:hover ytd-thumbnail {
+  box-shadow: 0 24px 50px rgba(var(--tela-brilho, 0,0,0), .45), 0 0 0 1px rgba(var(--tela-brilho, 0,0,0), .12) !important;
+}
+
+/* ---------- Indicações (a página inicial do YouTube) ---------- */
+/* filtros (Tudo, Música, Jogos...) alinhados com a grade */
+ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #header {
+  padding: 16px 56px 0 !important; margin: 0 !important; box-sizing: border-box; width: 100%;
+}
+ytd-browse[page-subtype="home"] ytd-feed-filter-chip-bar-renderer #chips-wrapper {
+  background: transparent !important;
+}
+/* prateleiras no meio da grade ocupam a linha inteira */
+ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #contents > ytd-rich-section-renderer {
+  margin: 8px 0 !important;
+}
+
+
+/* ---------- filtros (Tudo, Música... e "Data de inclusão"): simples como as abas da barra ----------
+   O filtro tem duas camadas (o botão e a pílula de dentro). Só o botão é pintado: pintar as duas
+   dava pílula dobrada, com relevo. A barra atrás e as faixas de esmaecer nas pontas ficam sem fundo. */
+:root {
+  --tela-filtro: rgba(255,255,255,.1);
+  --tela-filtro-sombra: 0 1px 3px rgba(0,0,0,.35);
+  --tela-filtro-ativo: rgba(255,255,255,.26);
+}
+html[tela-claro] {
+  --tela-filtro: #ffffff;
+  --tela-filtro-sombra: 0 1px 3px rgba(0,0,0,.09), 0 0 0 .5px rgba(0,0,0,.05);
+  --tela-filtro-ativo: #e3e3e8;
+}
+yt-chip-cloud-chip-renderer, chip-view-model, chip-shape, .ytChipShapeChip,
+yt-chip-cloud-chip-renderer[selected], .ytChipShapeActive,
+chip-bar-view-model, chip-bar-view-model div, yt-chip-cloud-renderer, yt-chip-cloud-renderer div,
+ytd-feed-filter-chip-bar-renderer, ytd-feed-filter-chip-bar-renderer #chips-wrapper {
+  background: transparent !important; background-image: none !important;
+  border: 0 !important; box-shadow: none !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+}
+chip-shape > button.ytChipShapeButtonReset {
+  background: var(--tela-filtro) !important;
+  border: 0 !important; border-radius: 999px !important;
+  box-shadow: var(--tela-filtro-sombra) !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  color: var(--tela-texto) !important;
+  transition: background .15s ease;
+}
+chip-shape > button.ytChipShapeButtonReset:hover { filter: brightness(.97); }
+chip-shape > button.ytChipShapeButtonReset:has(> .ytChipShapeActive),
+yt-chip-cloud-chip-renderer[selected] chip-shape > button.ytChipShapeButtonReset {
+  background: var(--tela-filtro-ativo) !important;
+}
+chip-shape .ytChipShapeChip, chip-shape .ytChipShapeChip * { color: var(--tela-texto) !important; }
+chip-shape .ytChipShapeActive .ytChipShapeText { font-weight: 600 !important; }
+
+/* ---------- Assistir mais tarde: mesmas medidas do cartão de Inscrições/Indicações ----------
+   (medido em 2026-11-28: capa no topo, 12 px até o título, título 16/22 peso 500 a 44 px da borda,
+   canal e visualizações logo abaixo, três pontinhos 6 px abaixo da capa) */
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-list-renderer > #contents { align-items: start !important; }
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #content,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #container,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #meta {
+  min-height: 0 !important; height: auto !important; flex-grow: 0 !important;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #content { padding: 0 !important; margin: 0 !important; }
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #meta { padding: 0 32px 0 44px !important; }
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer h3 { margin: 0 0 2px !important; }
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #video-title {
+  font-weight: 500 !important; margin: 0 !important;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer ytd-video-meta-block #metadata,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #byline-container,
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #byline-container * {
+  line-height: 20px !important;
+}
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer #menu {
+  top: calc(100cqw * 9 / 16 + 6px) !important; right: -10px !important;
+}
+
+/* capa do Assistir mais tarde sempre visível: o YouTube só mostra depois do aviso de "carregou" dele,
+   e a troca pela capa em alta pode chegar depois desse aviso */
+ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer ytd-thumbnail img { visibility: visible !important; }
+
+/* ---------- sem a coluna "A seguir" (Ajustes do app): só o player e, embaixo, descrição e comentários ---------- */
+html[tela-sem-recomendacoes] ytd-watch-flexy #secondary { display: none !important; }
+html[tela-sem-recomendacoes] ytd-watch-flexy #columns { max-width: 1040px !important; }
+html[tela-sem-recomendacoes] ytd-watch-flexy #primary { width: 100% !important; max-width: none !important; margin: 0 auto !important; }
+
+/* o vídeo ocupa exatamente a área do player (o YouTube calculava 6 px a mais e sobrava um fio escuro
+   em cima e embaixo); fora do modo cinema, o fundo do player fica transparente */
+ytd-watch-flexy #movie_player .html5-video-container,
+ytd-watch-flexy #movie_player video.html5-main-video {
+  width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important;
+  object-fit: contain;
+}
+html:not([tela-cinema]) ytd-watch-flexy:not([fullscreen]) #movie_player { background: transparent !important; }
+/* a altura da área vem da proporção, e o Safari não usa essa altura pra porcentagem dos filhos:
+   a caixa de dentro fica presa nas quatro bordas da área */
+html:not([tela-cinema]) ytd-watch-flexy #full-bleed-container > #player-full-bleed-container {
+  position: absolute !important; inset: 0 !important; height: auto !important;
+}

@@ -1,0 +1,18 @@
+# o que o montar.sh gera
+dist/
+*.app
+
+# do macOS
+.DS_Store
+
+# nunca subir chaves, senhas ou credenciais (proteção contra envio por engano)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.mobileprovision
+*.cer
+credentials*
+secrets*
+*.token
