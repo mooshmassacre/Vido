@@ -393,6 +393,18 @@
     }, 50);
   });
 
+  // tela cheia do player: o navegador avisa quando entra e sai; o estilo usa html[tela-tela-cheia].
+  // (dentro do app o YouTube não marca o ytd-watch-flexy com fullscreen, então não dá pra depender dele)
+  function marcarTelaCheia() {
+    const el = document.fullscreenElement || document.webkitFullscreenElement;
+    if (el) html.setAttribute('tela-tela-cheia', ''); else html.removeAttribute('tela-tela-cheia');
+    // pra conferir depois qual elemento foi pra tela cheia (modo de teste)
+    window.__telaTelaCheia = el ? (el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')) : null;
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
+  }
+  document.addEventListener('fullscreenchange', marcarTelaCheia);
+  document.addEventListener('webkitfullscreenchange', marcarTelaCheia);
+
   function arrumar() {
     porEstilo();
     let n = 0;

@@ -194,7 +194,7 @@ ytd-browse[page-subtype="subscriptions"] ytd-rich-grid-renderer > #title-contain
 /* A área do player segue o formato do vídeo (o YouTube põe a proporção em --ytd-watch-flexy-width-ratio
    e --ytd-watch-flexy-height-ratio; sem elas, 16:9). Vai de borda a borda; se a janela for baixa,
    o player diminui pra caber e fica centralizado. Assim não sobra faixa preta embaixo nem dos lados. */
-ytd-watch-flexy #full-bleed-container {
+html:not([tela-tela-cheia]) ytd-watch-flexy:not([fullscreen]) #full-bleed-container {
   background: transparent !important;
   width: min(100%, calc((100vh - var(--tela-topo) - 72px) * var(--ytd-watch-flexy-width-ratio, 16) / var(--ytd-watch-flexy-height-ratio, 9))) !important;
   aspect-ratio: var(--ytd-watch-flexy-width-ratio, 16) / var(--ytd-watch-flexy-height-ratio, 9);
@@ -722,6 +722,10 @@ ytd-browse[page-subtype="playlist"] ytd-playlist-video-renderer ytd-thumbnail im
 
 /* ---------- sem a coluna "A seguir" (Ajustes do app): só o player e, embaixo, descrição e comentários ---------- */
 html[tela-sem-recomendacoes] ytd-watch-flexy #secondary { display: none !important; }
+/* em janela estreita o YouTube passa pra uma coluna só e muda a lista "A seguir" pra baixo da descrição
+   (fora do #secondary): esconde a própria lista, onde quer que ela esteja */
+html[tela-sem-recomendacoes] ytd-watch-flexy #related,
+html[tela-sem-recomendacoes] ytd-watch-flexy ytd-watch-next-secondary-results-renderer { display: none !important; }
 html[tela-sem-recomendacoes] ytd-watch-flexy #columns { max-width: 1040px !important; }
 html[tela-sem-recomendacoes] ytd-watch-flexy #primary { width: 100% !important; max-width: none !important; margin: 0 auto !important; }
 
@@ -737,4 +741,21 @@ html:not([tela-cinema]) ytd-watch-flexy:not([fullscreen]) #movie_player { backgr
    a caixa de dentro fica presa nas quatro bordas da área */
 html:not([tela-cinema]) ytd-watch-flexy #full-bleed-container > #player-full-bleed-container {
   position: absolute !important; inset: 0 !important; height: auto !important;
+}
+
+
+/* ---------- tela cheia do player (botão do YouTube ou tecla F) ----------
+   As contas de cima (largura descontando a barra, página empurrada pra baixo, faixa de esmaecer no topo)
+   são pra janela. Em tela cheia não tem barra: o player ocupa a tela inteira, com fundo preto.
+   Quem marca a tela cheia é o tela.js (html[tela-tela-cheia]), pelo aviso do próprio navegador:
+   dentro do app o YouTube não põe o atributo fullscreen no ytd-watch-flexy (testado em 2026-12-02).
+   Se a tela não tiver o formato do vídeo (16:10 do MacBook com vídeo 16:9), sobra a faixa preta fina
+   que qualquer player mostra, sem cortar a imagem. */
+html[tela-tela-cheia] body::before { display: none !important; }
+html[tela-tela-cheia] ytd-page-manager { margin-top: 0 !important; }
+html[tela-tela-cheia] ytd-watch-flexy #full-bleed-container {
+  width: 100vw !important; height: 100vh !important;
+  max-height: none !important; min-height: 0 !important;
+  aspect-ratio: auto !important; margin: 0 !important;
+  background: #000 !important;
 }
