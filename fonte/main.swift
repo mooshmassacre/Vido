@@ -133,10 +133,6 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     cfg.mediaTypesRequiringUserActionForPlayback = []
     cfg.allowsAirPlayForMediaPlayback = true
     let v = WKWebView(frame: .zero, configuration: cfg)
-    // Picture-in-Picture nativo: configura via KVC (SDK 13 não expõe a propriedade)
-    if #available(macOS 14.0, *) {
-      v.setValue(true, forKey: "allowsPictureInPictureMediaPlayback")
-    }
     v.customUserAgent = AGENTE
     v.allowsBackForwardNavigationGestures = true
     v.allowsMagnification = true
