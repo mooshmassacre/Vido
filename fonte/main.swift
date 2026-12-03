@@ -713,12 +713,16 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     if let v = so { v.evaluateJavaScript(js) } else { for v in paginas.values { v.evaluateJavaScript(js) } }
   }
   func windowDidResize(_ n: Notification) {
-    // debounce: coalesce resize events em 50ms
+    // debounce: coalesce resize events em 50ms. O timer precisa entrar no modo
+    // .common; no modo default ele não dispara durante o arrasto da janela
+    // (live resize roda em eventTracking).
     relogioResize?.invalidate()
-    relogioResize = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: false) { [weak self] _ in
+    let t = Timer(timeInterval: 0.05, repeats: false) { [weak self] _ in
       self?.avisarAlturaDaBarra()
       self?.posicionarAlca()
     }
+    RunLoop.main.add(t, forMode: .common)
+    relogioResize = t
   }
   func windowDidEnterFullScreen(_ n: Notification) { avisarAlturaDaBarra(); posicionarAlca() }
   func windowDidExitFullScreen(_ n: Notification) { avisarAlturaDaBarra(); posicionarAlca() }

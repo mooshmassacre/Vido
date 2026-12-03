@@ -21,7 +21,7 @@
     '#fullscreen-ad-overlay', '.ytp-ad-overlay-container', '.ytp-ad-overlay-interstitial',
     '.ytp-ad-preview', '.ytp-ad-preview-text', '.ytp-ad-logo-message',
     '.ytp-ad-text', '.ytp-ad-report', '.ytp-ad-dialog', '.yt-ad-tag',
-    '.yt-ad-report-button', '.ad-interrupting', '.show-and-seek-ad-container',
+    '.yt-ad-report-button', '.show-and-seek-ad-container',
     '.ytp-ad-progress', '.ytp-ad-progress-attended', '.ytp-ad-progress-hover',
     '.ytp-cards-teaser', '.ytp-sponsor-card', '.ytp-info-card',
     '.ytp-paid-content-overlay', 'ytd-creator-match-renderer',
@@ -34,54 +34,56 @@
   estiloAd.textContent = AD_CSS;
   (document.head || document.documentElement).appendChild(estiloAd);
 
-  // === 2. Bloquear XHR de ad/tracking ===
+  // === 2-4. Bloqueio de rede (XHR, fetch e beacon) ===
+  // A lista fica no escopo do IIFE: antes ela estava dentro do open() do XHR e
+  // o fetch/sendBeacon referenciavam uma variável inexistente (ReferenceError),
+  // o que derrubava todos os fetch da página.
+  const BLOQUEIOS = [
+    'youtubei/v1/engagebolt','youtubei/v1/sponsor','/api/stats/ads','/api/ads',
+    'doubleclick','googleads','googlesyndication','adservice',
+    'youtubei/v1/playback/check_ad','youtubei/v1/annotate','/get_video_info',
+    'google-analytics','/api/collaboration','/youtubei/v1/creator_club',
+  ];
+  function ehBloqueado(url) {
+    return typeof url === 'string' && BLOQUEIOS.some(b => url.indexOf(b) !== -1);
+  }
+
   const origXHROpen = XMLHttpRequest.prototype.open;
+  const origXHRSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.open = function(method, url) {
-    if (typeof url !== 'string') { return origXHROpen.call(this, method, url); }
-    // lista única e compacta
-    const bloqueios = [
-      'youtubei/v1/engagebolt','youtubei/v1/sponsor','/api/stats/ads','/api/ads',
-      'doubleclick','googleads','googlesyndication','adservice',
-      'youtubei/v1/playback/check_ad','youtubei/v1/annotate','/get_video_info',
-      'google-analytics','/api/collaboration','/youtubei/v1/creator_club',
-    ];
-    for (let i = 0; i < bloqueios.length; i++) {
-      if (url.indexOf(bloqueios[i]) !== -1) {
-        setTimeout(() => { this.abort(); }, 0);
-        return;
-      }
+    this.__brisaBloqueado = ehBloqueado(url);
+    return origXHROpen.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.send = function() {
+    // abortar no send (estado OPENED) evita o InvalidStateError de abortar no open
+    if (this.__brisaBloqueado) {
+      try { this.abort(); } catch (e) {}
+      return;
     }
-    origXHROpen.call(this, method, url);
+    return origXHRSend.apply(this, arguments);
   };
 
-  // === 3. Bloquear fetch de/ad ===
   const origFetch = window.fetch;
   if (origFetch) {
     window.fetch = function(...args) {
-      const url = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
-      for (let i = 0; i < bloqueios.length; i++) {
-        if (url.indexOf(bloqueios[i]) !== -1) return Promise.resolve(new Response('{}'));
+      const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+      if (ehBloqueado(url)) {
+        return Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
       }
       return origFetch.apply(this, args);
     };
   }
 
-  // === 4. Bloquear beacons ===
   const origSendBeacon = navigator.sendBeacon;
   if (origSendBeacon) {
     navigator.sendBeacon = function(url, data) {
-      if (typeof url === 'string') {
-        for (let i = 0; i < bloqueios.length; i++) {
-          if (url.indexOf(bloqueios[i]) !== -1) return false;
-        }
-      }
+      if (ehBloqueado(url)) return false;
       return origSendBeacon.call(this, url, data);
     };
   }
 
   // === 5. Sobrescrever funções do player (movie_player) ===
-  // Sobrescreve ANTES que o player chame — o YouTube usa funções como
-  // showOverlayAd, loadAd, playAd, getAdType, getAdState, etc.
+  // Sobrescreve ANTES que o player chame — bloqueia loadAd/playAd/showOverlayAd
   function sobreplayer() {
     const player = document.getElementById('movie_player');
     if (!player) return;
@@ -90,37 +92,19 @@
 
     // === SmartTube: detectar e pular anúncios em vídeo ===
     // Monitora o estado do player a cada 500ms
-    let ultimoTempo = 0;
-    let pulosConsecutivos = 0;
     setInterval(() => {
       try {
-        const estado = player.getAdState ? player.getAdState() : 0;
-        const tempo = player.getCurrentTime ? player.getCurrentTime() : 0;
+        // O YouTube marca o player com .ad-showing enquanto o anúncio está no ar
+        const emAnuncio = document.querySelector('.ad-showing, .ytp-ad-player-overlay');
+        if (!emAnuncio) return;
 
-        // Ad ativo (estado > 0): pular imediatamente
-        if (estado > 0) {
-          // Se o player tem skipAd, usar
-          if (player.skipAd) { try { player.skipAd(); } catch (e) {} }
-          // Senão, pular o tempo do ad (tipicamente 5-15s)
-          else if (tempo > 0.5) {
-            player.seekTo(tempo + 1, true);
-          }
-          // Detectar pulos consecutivos para evitar loops
-          if (tempo > ultimoTempo) {
-            ultimoTempo = tempo;
-            pulosConsecutivos = 0;
-          } else {
-            pulosConsecutivos++;
-            if (pulosConsecutivos > 5) {
-              // Reset: o player pode estar travado
-              player.seekTo(0, true);
-              pulosConsecutivos = 0;
-            }
-          }
-        } else {
-          ultimoTempo = tempo;
-          pulosConsecutivos = 0;
-        }
+        // Botão "Pular anúncio" já disponível: clicar
+        const botaoSkip = document.querySelector('.ytp-skip-ad-button, #skip-ad-button, .ytp-ad-skip-button');
+        if (botaoSkip) { botaoSkip.click(); return; }
+
+        // Sem botão: avançar o anúncio pelo próprio player
+        const tempo = player.getCurrentTime ? player.getCurrentTime() : 0;
+        if (tempo > 0.5) player.seekTo(tempo + 1, true);
       } catch (e) {}
     }, 500);
 
@@ -130,33 +114,21 @@
       const botaoSkip = document.querySelector('.ytp-skip-ad-button, #skip-ad-button, .ytp-ad-skip-button');
       if (botaoSkip) botaoSkip.click();
     });
-    olheiroSkip.observe(document.body, { childList: true, subtree: true });
+    olheiroSkip.observe(document.documentElement, { childList: true, subtree: true });
 
     // === Sobrescrever funções de ad do player ===
     try {
+      // Só bloqueia carregar/exibir anúncio; não mentimos sobre o estado do player
+      // (getAdState/isAdPlaying falsos impediam o próprio loop de detectar o anúncio)
       if (player.showOverlayAd) player.showOverlayAd = () => {};
       if (player.loadAd) player.loadAd = () => {};
       if (player.playAd) player.playAd = () => {};
       if (player.pauseAd) player.pauseAd = () => {};
-      if (player.skipAd) player.skipAd = () => {};
-      if (player.getAd) player.getAd = () => ({ type: 'none' });
-      if (player.getAdProgress) player.getAdProgress = () => 0;
-      if (player.isAdPlaying) player.isAdPlaying = () => false;
-      if (player.getAdType) player.getAdType = () => 'none';
-      if (player.getAdSkippableState) player.getAdSkippableState = () => 1;
-      if (player.getAdState) player.getAdState = () => 0;
-      if (player.adBreakTime) player.adBreakTime = () => 0;
-      if (player.getAdLabel) player.getAdLabel = () => '';
-      if (player.isInteractiveAd) player.isInteractiveAd = () => false;
-      if (player.getAdProgress) player.getAdProgress = () => 0;
-      if (player.getAdSkippableState) player.getAdSkippableState = () => 1;
     } catch (e) {}
   }
 
-  // Tentar logo + quando o player aparece
+  // Tentar logo + quando o player aparece (o interval cobre a criação tardia)
   sobreplayer();
-  const obsPlayer = new MutationObserver(() => sobreplayer());
-  obsPlayer.observe(document.body, { childList: true, subtree: true });
   let tentPlayer = 0;
   const intPlayer = setInterval(() => { sobreplayer(); if (++tentPlayer > 60) clearInterval(intPlayer); }, 500);
 
@@ -173,31 +145,16 @@
   }
   // Executar uma vez na carga
   limparDOM();
-  // Olheiro leve: só verifica nós adicionados, não todas as mutações
-  olheiroDOM = new MutationObserver((mutations) => {
-    for (let i = 0; i < mutations.length; i++) {
-      const m = mutations[i];
-      if (m.type !== 'childList') continue;
-      for (let j = 0; j < m.addedNodes.length; j++) {
-        const n = m.addedNodes[j];
-        if (n.nodeType !== 1) continue;
-        // Se o nó adicionado é um ad, remover
-        for (let k = 0; k < REGEX_ADS.length; k++) {
-          if (n.matches && n.matches(REGEX_ADS[k])) { try { n.remove(); } catch (e) {} break; }
-        }
-        // Buscar ads dentro do nó adicionado
-        if (n.querySelectorAll) {
-          const ads = n.querySelectorAll(REGEX_ADS.join(','));
-          if (ads.length) {
-            for (let k = 0; k < ads.length; k++) {
-              try { ads[k].remove(); } catch (e) {}
-            }
-          }
-        }
-      }
-    }
+  // Olheiro leve: o CSS já esconde os anúncios; aqui só removemos de fato, com
+  // throttle, porque o YouTube muda o DOM o tempo todo e varrer o documento a
+  // cada mutação travaria a página.
+  let limpezaAgendada = false;
+  olheiroDOM = new MutationObserver(() => {
+    if (limpezaAgendada) return;
+    limpezaAgendada = true;
+    setTimeout(() => { limpezaAgendada = false; limparDOM(); }, 400);
   });
-  olheiroDOM.observe(document.body, { childList: true, subtree: true });
+  olheiroDOM.observe(document.documentElement, { childList: true, subtree: true });
 
   // Esconder iframes de ad
   document.querySelectorAll('iframe[src*="ads"], iframe[src*="doubleclick"], iframe[src*="googleads"]').forEach(f => f.remove());
@@ -210,14 +167,7 @@
   // Cookie para desabilitar ads personalizados
   document.cookie = 'ADBLOCK=1; domain=.youtube.com; path=/; max-age=31536000; secure';
 
-  // === 8. Injetar ?html5=1 em todos os links de vídeo do YouTube ===
-  document.addEventListener('click', function(ev) {
-    var a = ev.target.closest && ev.target.closest('a[href]');
-    if (!a || !a.href.includes('youtube')) return;
-    if (a.href.indexOf('html5=1') === -1) {
-      a.href += (a.href.indexOf('?') !== -1 ? '&' : '?') + 'html5=1';
-    }
-  });
+  // === 8. (?html5=1) já é injetado pelo main.swift no documentEnd ===
 
   // === 9. Forçar cookies de navegação (sem sugestões de ad) ===
   // Bloquear a API de recomendação de ads
@@ -233,7 +183,8 @@
 
   // === 10. Overwrite ytd-player config para remover ads ===
   const obsConfig = new MutationObserver(() => {
-    const playerConfig = document.querySelector('ytd-player')?.getAttribute('player-response');
+    const elYtd = document.querySelector('ytd-player');
+    const playerConfig = elYtd && elYtd.getAttribute('player-response');
     if (playerConfig) {
       try {
         const cfg = JSON.parse(playerConfig);
