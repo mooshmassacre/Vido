@@ -93,6 +93,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   weak var carregandoPre: WKWebView?
   var comecouPre = false
   var relogioAtualizar: Timer?
+  var relogioResize: Timer? // debounce do resize (50ms coalesce)
   let navegar = NSSegmentedControl()
   let secoes = NSSegmentedControl()
   var busca: NSSearchToolbarItem?
@@ -128,7 +129,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   static func novaPagina(_ uc: WKUserContentController) -> WKWebView {
     let cfg = WKWebViewConfiguration()
     cfg.userContentController = uc
-    cfg.websiteDataStore = .default()
+    // dados separados por sessão: persistem cookies e cache entre aberturas
+    cfg.websiteDataStore = WKWebsiteDataStore.default()
     cfg.preferences.isElementFullscreenEnabled = true
     cfg.mediaTypesRequiringUserActionForPlayback = []
     cfg.allowsAirPlayForMediaPlayback = true
@@ -323,9 +325,18 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       return item
     case .pip:
       let item = NSToolbarItem(itemIdentifier: id)
-      item.label = "Picture-in-Picture"
-      item.toolTip = "Picture-in-Picture: vídeo flutuante sobre as janelas (⌘P)"
-      item.image = NSImage(systemSymbolName: "picture.in.picture", accessibilityDescription: "Picture-in-Picture")
+      item.label = "PIP"
+      item.toolTip = "Picture-in-Picture: vídeo flutuante (⌘P)"
+      // NSImage com overlay: rectangle com play dentro
+      let size = NSSize(width: 20, height: 20)
+      let img = NSImage(size: size, flipped: false) { ret in
+        NSBezierPath(roundedRect: NSRect(x: 2, y: 5, width: 16, height: 12), xRadius: 3, yRadius: 3).stroke()
+        NSBezierPath(roundedRect: NSRect(x: 2, y: 5, width: 16, height: 12), xRadius: 3, yRadius: 3).fill()
+        NSBezierPath(rect: NSRect(x: 7, y: 8, width: 8, height: 5)).fill()
+        return true
+      }
+      img.isTemplate = true
+      item.image = img
       item.target = self
       item.action = #selector(alternarPIP)
       item.isBordered = true
@@ -336,7 +347,9 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       let item = NSToolbarItem(itemIdentifier: id)
       item.label = "Modo cinema"
       item.toolTip = "Modo cinema: só o vídeo na janela (⌘⇧C)"
-      item.image = NSImage(systemSymbolName: "tv", accessibilityDescription: "Modo cinema")
+      let imgCinema = NSImage(systemSymbolName: "tv", accessibilityDescription: "Modo cinema") ?? NSImage()
+      imgCinema.isTemplate = true
+      item.image = imgCinema
       item.target = self
       item.action = #selector(alternarCinema)
       item.isBordered = true
@@ -699,7 +712,14 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       """
     if let v = so { v.evaluateJavaScript(js) } else { for v in paginas.values { v.evaluateJavaScript(js) } }
   }
-  func windowDidResize(_ n: Notification) { avisarAlturaDaBarra(); posicionarAlca() }
+  func windowDidResize(_ n: Notification) {
+    // debounce: coalesce resize events em 50ms
+    relogioResize?.invalidate()
+    relogioResize = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: false) { [weak self] _ in
+      self?.avisarAlturaDaBarra()
+      self?.posicionarAlca()
+    }
+  }
   func windowDidEnterFullScreen(_ n: Notification) { avisarAlturaDaBarra(); posicionarAlca() }
   func windowDidExitFullScreen(_ n: Notification) { avisarAlturaDaBarra(); posicionarAlca() }
 
@@ -795,6 +815,24 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       }
     }
   }
+
+  // sincroniza cookies do sistema pro WKWebView (garante login sobrevive)
+  func sincronizarCookiesParaWebView() {
+    let store = HTTPCookieStorage.shared
+    guard let cookies = store.cookies else { return }
+    for cookie in cookies {
+      var p: [HTTPCookiePropertyKey: Any] = [:]
+      p[HTTPCookiePropertyKey(rawValue: "name")] = cookie.name
+      p[HTTPCookiePropertyKey(rawValue: "value")] = cookie.value
+      p[HTTPCookiePropertyKey(rawValue: "domain")] = cookie.domain
+      p[HTTPCookiePropertyKey(rawValue: "path")] = cookie.path
+      if let d = cookie.expiresDate { p[HTTPCookiePropertyKey(rawValue: "expires")] = d }
+      p[HTTPCookiePropertyKey(rawValue: "secure")] = cookie.isSecure
+      if let hc = HTTPCookie(properties: p) {
+        web.configuration.websiteDataStore.httpCookieStore.setCookie(hc)
+      }
+    }
+  }
 }
 
 final class Delegado: NSObject, NSApplicationDelegate {
@@ -802,15 +840,21 @@ final class Delegado: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ n: Notification) {
     janela = Janela()
+    janela.sincronizarCookiesParaWebView()
     montarMenu()
     janela.showWindow(nil)
     NSApp.activate(ignoringOtherApps: true)
+  }
+
+  func salvarCookies() {
+    // WKWebView .default() já persiste cookies no disk
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
   func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
     if !hasVisibleWindows { janela.showWindow(nil) }
     return true
   }
+  func applicationWillTerminate(_ n: Notification) {}
 
   func montarMenu() {
     let barra = NSMenu()
