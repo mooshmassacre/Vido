@@ -76,6 +76,7 @@ extension NSToolbarItem.Identifier {
   static let busca = NSToolbarItem.Identifier("busca")
   static let conta = NSToolbarItem.Identifier("conta")
   static let tema = NSToolbarItem.Identifier("tema")
+  static let pip = NSToolbarItem.Identifier("pip")
   static let cinema = NSToolbarItem.Identifier("cinema")
 }
 
@@ -96,6 +97,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   let secoes = NSSegmentedControl()
   var busca: NSSearchToolbarItem?
   var botaoTema: NSToolbarItem?
+  var botaoPIP: NSToolbarItem?
   var botaoCinema: NSToolbarItem?
   var botaoConta: NSMenuToolbarItem?
   let menuConta = NSMenu()
@@ -279,7 +281,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
 
   // ---------- barra de ferramentas (o macOS 26 desenha cada grupo em vidro) ----------
   func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.navegar, .flexibleSpace, .secoes, .flexibleSpace, .cinema, .busca, .tema, .conta]
+    [.navegar, .flexibleSpace, .secoes, .flexibleSpace, .pip, .cinema, .busca, .tema, .conta]
   }
   func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) }
 
@@ -318,6 +320,17 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       item.searchField.action = #selector(buscou(_:))
       item.preferredWidthForSearchField = 260
       busca = item
+      return item
+    case .pip:
+      let item = NSToolbarItem(itemIdentifier: id)
+      item.label = "Picture-in-Picture"
+      item.toolTip = "Picture-in-Picture: vídeo flutuante sobre as janelas (⌘P)"
+      item.image = NSImage(systemSymbolName: "picture.in.picture", accessibilityDescription: "Picture-in-Picture")
+      item.target = self
+      item.action = #selector(alternarPIP)
+      item.isBordered = true
+      botaoPIP = item
+      item.isEnabled = web.url?.path == "/watch"
       return item
     case .cinema:
       let item = NSToolbarItem(itemIdentifier: id)
@@ -477,6 +490,14 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     }
   }
 
+  // ---------- Picture-in-Picture: vídeo flutuante sobre as janelas ----------
+  @objc func alternarPIP() {
+    guard web.url?.path == "/watch" else { return }
+    web.evaluateJavaScript("""
+      (function(){var v=document.querySelector('video.html5-main-video');if(!v)return false;if(typeof v.requestPictureInPicture==='function'){v.requestPictureInPicture();return true;}return false;})()
+    """)
+  }
+
   // ---------- modo cinema: só o vídeo na janela ----------
   @objc func alternarCinema() { cinema ? sairCinema() : entrarCinema() }
   func entrarCinema() {
@@ -550,6 +571,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
 
   func marcarSecao() {
     guard let u = web.url else { return }
+    botaoPIP?.isEnabled = u.path == "/watch"
     botaoCinema?.isEnabled = u.path == "/watch"
     if cinema && u.path != "/watch" { sairCinema() }
     secoes.selectedSegment = abasVisiveis.firstIndex(where: { $0.caminho == abaAtual }) ?? -1
@@ -828,7 +850,8 @@ final class Delegado: NSObject, NSApplicationDelegate {
     let abas = NSMenuItem(title: "Abas na Barra", action: nil, keyEquivalent: "")
     abas.submenu = janela.menuDeAbas()
     ver += [abas]
-    ver += [.separator(), item("Modo Cinema", #selector(Janela.alternarCinema), "c", [.command, .shift]),
+    ver += [.separator(), item("Picture-in-Picture", #selector(Janela.alternarPIP), "p", [.command]),
+            item("Modo Cinema", #selector(Janela.alternarCinema), "c", [.command, .shift]),
             item("Aumentar", #selector(Janela.aumentarZoom), "+"),
             { let i = item("Aumentar ", #selector(Janela.aumentarZoom), "="); i.isHidden = true; i.allowsKeyEquivalentWhenHidden = true; return i }(),
             item("Diminuir", #selector(Janela.diminuirZoom), "-"),
