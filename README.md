@@ -14,7 +14,8 @@ O Brisa é um app nativo do macOS que abre o YouTube numa janela limpa, no estil
 
 - **Seu feed primeiro.** O app já abre nos vídeos dos canais que você assina, em ordem de data, do mais novo pro mais antigo, sem a seção "Mais relevantes" no meio.
 - **Sem Shorts.** Eles somem das listas, das buscas e dos canais. Link de Short abre como vídeo normal.
-- **Abas na barra de cima:** Inscrições, Assistir mais tarde, Indicações (a página inicial do YouTube), Histórico, Playlists e Canais. Dá pra esconder as que você não usa.
+- **Abas na barra de cima:** Inscrições, Assistir mais tarde, Indicações (a página inicial do YouTube), Histórico, Playlists, Canais e Música. Dá pra esconder as que você não usa.
+- **YouTube Music numa aba.** A aba Música abre o YouTube Music com a mesma conta, já logado. A música continua tocando enquanto você navega pelas outras abas, e a busca da barra procura no Music quando ele está aberto.
 - **Página do vídeo arejada:** player de borda a borda, no formato do vídeo, com descrição e comentários embaixo e as recomendações ao lado. As recomendações podem ser desligadas, pra ficar só o player e os comentários.
 - **Modo cinema** (⌘⇧C): só o vídeo na janela, com controles em vidro que somem sozinhos.
 - **Grade que se adapta à janela:** de 1 a 6 colunas, conforme a largura.
@@ -54,7 +55,7 @@ O app é montado, instalado em `/Applications` e aberto. App montado no próprio
 
 | Atalho | O que faz |
 |---|---|
-| ⌘1 a ⌘6 | Abre as abas, na ordem da barra |
+| ⌘1 a ⌘7 | Abre as abas, na ordem da barra |
 | ⌘F ou ⌘L | Busca |
 | ⌘[ e ⌘] | Voltar e avançar |
 | ⌘R | Recarregar |
@@ -87,4 +88,4 @@ Pra testar sem mexer na tela, abra o app com `open --env YT_DEPURAR=<pasta> /App
 
 ### In English
 
-Brisa (Portuguese for "breeze") is a calm, minimal, native macOS app for watching YouTube. A feed that's truly yours, focused on the channels you subscribed to: it opens on your Subscriptions feed, hides Shorts, gives videos a clean edge-to-edge player and uses the system's Liquid Glass toolbar on macOS 26. Your Google login stays on your Mac; the app collects nothing. Requires macOS 13 or later (Apple Silicon and Intel). Download the zip from Releases, or build it with `./montar.sh`. Not affiliated with YouTube or Google. MIT license.
+Brisa (Portuguese for "breeze") is a calm, minimal, native macOS app for watching YouTube, with a YouTube Music tab. A feed that's truly yours, focused on the channels you subscribed to: it opens on your Subscriptions feed, hides Shorts, gives videos a clean edge-to-edge player and uses the system's Liquid Glass toolbar on macOS 26. Your Google login stays on your Mac; the app collects nothing. Requires macOS 13 or later (Apple Silicon and Intel). Download the zip from Releases, or build it with `./montar.sh`. Not affiliated with YouTube or Google. MIT license.

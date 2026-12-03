@@ -8,6 +8,11 @@ import WebKit
 let SITE = "https://www.youtube.com"
 let ABA_INICIAL = "/feed/subscriptions"
 let INICIO = URL(string: SITE + ABA_INICIAL)!
+// a aba Música é outro site (o YouTube Music): o "caminho" dela já é o endereço completo
+let ABA_MUSICA = "https://music.youtube.com/"
+func enderecoDaAba(_ caminho: String) -> URL {
+  URL(string: caminho.hasPrefix("https://") ? caminho : SITE + caminho)!
+}
 // Agente de Safari: o Google recusa login em navegador que ele não reconhece
 let AGENTE = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
@@ -19,6 +24,7 @@ let SECOES: [Secao] = [
   Secao(nome: "Histórico", simbolo: "clock.arrow.circlepath", caminho: "/feed/history"),
   Secao(nome: "Playlists", simbolo: "list.bullet.rectangle", caminho: "/feed/playlists"),
   Secao(nome: "Canais", simbolo: "person.2", caminho: "/feed/channels"),
+  Secao(nome: "Música", simbolo: "music.note", caminho: ABA_MUSICA),
 ]
 
 // hosts que abrem dentro do app; o resto vai pro navegador padrão
@@ -107,8 +113,18 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   static func porScript(_ uc: WKUserContentController, claro: Bool) {
     uc.removeAllUserScripts()
     let semRec = UserDefaults.standard.bool(forKey: "semRecomendacoes")
-    let fonte = "if (/(^|\\.)youtube\\.com$/.test(location.hostname)) {\nconst TELA_CLARO = \(claro);\nconst TELA_SEM_REC = \(semRec);\nconst TELA_CSS = \(textoJS(recurso("estilo", "css")));\n\(recurso("tela", "js"))\n}"
+    let fonte = "if (/(^|\\.)youtube\\.com$/.test(location.hostname) && location.hostname !== 'music.youtube.com') {\nconst TELA_CLARO = \(claro);\nconst TELA_SEM_REC = \(semRec);\nconst TELA_CSS = \(textoJS(recurso("estilo", "css")));\n\(recurso("tela", "js"))\n}"
     uc.addUserScript(WKUserScript(source: fonte, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    // no YouTube Music o estilo do Brisa não entra (quebraria a página dele): só some a barra de rolagem,
+    // como no resto do app. A rolagem continua pelo trackpad e pelo mouse.
+    let musica = """
+      if (location.hostname === 'music.youtube.com') {
+        const s = document.createElement('style');
+        s.textContent = 'html, body, * { scrollbar-width: none !important; } ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }';
+        (document.head || document.documentElement).appendChild(s);
+      }
+      """
+    uc.addUserScript(WKUserScript(source: musica, injectionTime: .atDocumentStart, forMainFrameOnly: true))
   }
 
   var claro: Bool { UserDefaults.standard.bool(forKey: "temaClaro") }
@@ -188,6 +204,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   func prepararPagina(_ v: WKWebView) {
     v.frame = fundo.bounds
     v.autoresizingMask = [.width, .height]
+    if paginaDaMusica(v) { ajustarMolduraDaMusica() }
     v.navigationDelegate = self
     v.uiDelegate = self
     v.underPageBackgroundColor = corDeFundo
@@ -205,6 +222,15 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       v.observe(\.canGoForward) { [weak self, weak v] _, _ in if let self = self, v === self.web { self.atualizarSetas() } },
     ]
   }
+  // a página do YouTube Music fica abaixo da barra de vidro, em vez de por baixo dela
+  var paginaMusica: WKWebView? { paginas[ABA_MUSICA] }
+  func paginaDaMusica(_ v: WKWebView) -> Bool { v === paginaMusica }
+  func ajustarMolduraDaMusica() {
+    guard let v = paginaMusica, let w = window else { return }
+    let barra = max(0, w.frame.height - w.contentLayoutRect.height)
+    v.frame = NSRect(x: 0, y: 0, width: fundo.bounds.width, height: max(0, fundo.bounds.height - barra))
+    v.autoresizingMask = [.width, .height]
+  }
   func mostrar(_ v: WKWebView) {
     fundo.addSubview(v, positioned: .below, relativeTo: alca)   // vai pra frente das outras páginas
     for p in paginas.values where p !== v { p.alphaValue = 0 }
@@ -213,10 +239,10 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   @discardableResult func criarPagina(_ caminho: String) -> WKWebView {
     if let v = paginas[caminho] { return v }
     let v = Janela.novaPagina(conteudo)
-    prepararPagina(v)
     paginas[caminho] = v
+    prepararPagina(v)
     if web !== v { fundo.addSubview(web, positioned: .below, relativeTo: alca) }
-    v.load(URLRequest(url: URL(string: SITE + caminho)!))
+    v.load(URLRequest(url: enderecoDaAba(caminho)))
     return v
   }
   // Desligado: só carrega ao clicar. Principais: as 4 primeiras abas. Todas: todas as abas visíveis.
@@ -495,6 +521,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     let altura = cinema ? 38 : max(38, barra)
     alca.frame = NSRect(x: 0, y: v.bounds.height - altura, width: v.bounds.width, height: altura)
     alca.autoresizingMask = [.width, .minYMargin]
+    ajustarMolduraDaMusica()
   }
   func botoesDaJanela(ver: Bool) {
     for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
@@ -525,8 +552,9 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   }
   var corDeFundo: NSColor { claro ? NSColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1) : NSColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1) }
   func aplicarTemaNaJanela() {
-    window?.appearance = NSAppearance(named: claro ? .aqua : .darkAqua)
-    window?.backgroundColor = corDeFundo
+    let escura = !claro || abaAtual == ABA_MUSICA
+    window?.appearance = NSAppearance(named: escura ? .darkAqua : .aqua)
+    window?.backgroundColor = abaAtual == ABA_MUSICA ? .black : corDeFundo
     for v in paginas.values { v.underPageBackgroundColor = corDeFundo }
   }
   func atualizarIconeTema() {
@@ -566,11 +594,12 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   func navegarAba(_ caminho: String) {
     if cinema { sairCinema() }
     if caminho == abaAtual { voltarAoInicioDaAba(web, caminho); return }
-    pausarVideos(web)
+    if abaAtual != ABA_MUSICA { pausarVideos(web) }
     let v = paginas[caminho] ?? criarPagina(caminho)
     abaAtual = caminho
     web = v
     mostrar(v)
+    aplicarTemaNaJanela()
     atualizarSetas()
     marcarSecao()
     avisarAlturaDaBarra(forcar: true, em: v)
@@ -578,12 +607,12 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   }
   func voltarAoInicioDaAba(_ v: WKWebView, _ caminho: String) {
     guard let host = v.url?.host, host.hasSuffix("youtube.com") else {
-      v.load(URLRequest(url: URL(string: SITE + caminho)!)); return
+      v.load(URLRequest(url: enderecoDaAba(caminho))); return
     }
     v.callAsyncJavaScript("return window.telaNavegar ? await window.telaNavegar(c) : false",
                           arguments: ["c": caminho], in: nil, in: .page) { [weak v] r in
       if case .success(let ok) = r, (ok as? Bool) == true { return }
-      v?.load(URLRequest(url: URL(string: SITE + caminho)!))
+      v?.load(URLRequest(url: enderecoDaAba(caminho)))
     }
   }
 
@@ -635,7 +664,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   @objc func buscou(_ campo: NSSearchField) {
     let t = campo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !t.isEmpty, let q = t.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return }
-    abrir(SITE + "/results?search_query=" + q.replacingOccurrences(of: "&", with: "%26").replacingOccurrences(of: "+", with: "%2B"))
+    let termo = q.replacingOccurrences(of: "&", with: "%26").replacingOccurrences(of: "+", with: "%2B")
+    abrir(abaAtual == ABA_MUSICA ? ABA_MUSICA + "search?q=" + termo : SITE + "/results?search_query=" + termo)
     window?.makeFirstResponder(web)
   }
   @objc func focarBusca() {
