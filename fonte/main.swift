@@ -208,6 +208,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     v.navigationDelegate = self
     v.uiDelegate = self
     v.underPageBackgroundColor = corDeFundo
+    v.appearance = aparenciaDaPagina(v)
     // as de trás ficam transparentes (não escondidas): assim o navegador continua desenhando
     // a página delas, e a troca de aba já mostra tudo pronto
     v.alphaValue = 0
@@ -555,7 +556,16 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     let escura = !claro || abaAtual == ABA_MUSICA
     window?.appearance = NSAppearance(named: escura ? .darkAqua : .aqua)
     window?.backgroundColor = abaAtual == ABA_MUSICA ? .black : corDeFundo
-    for v in paginas.values { v.underPageBackgroundColor = corDeFundo }
+    for v in paginas.values {
+      v.underPageBackgroundColor = corDeFundo
+      v.appearance = aparenciaDaPagina(v)
+    }
+  }
+  // Cada página tem o tema preso: a do Music sempre escura, as do YouTube no tema escolhido.
+  // Sem isso, as páginas herdavam o escuro da janela quando a aba Música ficava à vista, e alguns textos
+  // do YouTube (nome do canal, botão "Inscrito") ficavam com a cor clara do tema escuro no tema claro.
+  func aparenciaDaPagina(_ v: WKWebView) -> NSAppearance? {
+    NSAppearance(named: (paginaDaMusica(v) || !claro) ? .darkAqua : .aqua)
   }
   func atualizarIconeTema() {
     // mostra o que o clique vai fazer: lua no claro (vai pro escuro), sol no escuro (vai pro claro)
@@ -769,7 +779,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       let est = pasta.appendingPathComponent("estado")
       if fm.fileExists(atPath: est.path) {
         try? fm.removeItem(at: est)
-        let linhas = self.paginas.map { c, v in "\(c) | carregando=\(v.isLoading) | url=\(v.url?.absoluteString ?? "-") | vista=\(v === self.web)" }
+        let linhas = self.paginas.map { c, v in "\(c) | carregando=\(v.isLoading) | url=\(v.url?.absoluteString ?? "-") | vista=\(v === self.web) | tema=\(v.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "escuro" : "claro")" }
         let frente = self.fundo.subviews.last(where: { $0 is WKWebView }) as? WKWebView
         let nomeFrente = self.paginas.first(where: { $0.value === frente })?.key ?? "?"
         let texto = "abaAtual=\(self.abaAtual) frente=\(nomeFrente) modo=\(self.modoPre) fila=\(self.filaPre)\n" + linhas.sorted().joined(separator: "\n")
