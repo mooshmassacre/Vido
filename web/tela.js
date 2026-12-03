@@ -84,7 +84,8 @@
 
   // navegação interna do YouTube (sem recarregar a página)
   window.addEventListener('yt-navigate-start', (ev) => {
-    const url = ev.detail && (ev.detail.url || (ev.detail.endpoint && ev.detail.endpoint.commandMetadata && ev.detail.endpoint.commandMetadata.webCommandMetadata.url));
+    // encadeamento opcional: o evento às vezes vem com commandMetadata sem webCommandMetadata
+    const url = ev.detail?.url || ev.detail?.endpoint?.commandMetadata?.webCommandMetadata?.url;
     const d = url && destino(url);
     if (d) { location.replace(d); }
   });
@@ -246,10 +247,10 @@
   function pular(seg) { const p = player(); if (!p || !p.getCurrentTime) return; p.seekTo(Math.max(0, p.getCurrentTime() + seg), true); atualizarPainel(); mostrarControles(); }
   function montarPainel() {
     if (painel) return painel;
-    const bSair = el('button', 'tc-sair', [icone('sair')], 'Sair do modo cinema (Esc)');
-    const bVolta = el('button', 'tc-pulo', [icone('voltar')], 'Voltar 10 segundos (←)'); bVolta.dataset.seg = '-10';
-    const bPlay = el('button', 'tc-play', [], 'Tocar ou pausar (espaço)');
-    const bAvanca = el('button', 'tc-pulo', [icone('avancar')], 'Avançar 10 segundos (→)'); bAvanca.dataset.seg = '10';
+    const bSair = el('button', 'tc-sair', [icone('sair')], textos.sair || 'Sair do modo cinema (Esc)');
+    const bVolta = el('button', 'tc-pulo', [icone('voltar')], textos.voltar || 'Voltar 10 segundos (←)'); bVolta.dataset.seg = '-10';
+    const bPlay = el('button', 'tc-play', [], textos.tocar || 'Tocar ou pausar (espaço)');
+    const bAvanca = el('button', 'tc-pulo', [icone('avancar')], textos.avancar || 'Avançar 10 segundos (→)'); bAvanca.dataset.seg = '10';
     painel = el('div', '', [
       el('div', 'tc-topo', [bSair, el('div', 'tc-titulo')]),
       el('div', 'tc-meio', [bVolta, bPlay, bAvanca]),
@@ -404,6 +405,25 @@
   }
   document.addEventListener('fullscreenchange', marcarTelaCheia);
   document.addEventListener('webkitfullscreenchange', marcarTelaCheia);
+
+  // ---------- idioma dos textos que o Brisa põe na página ----------
+  // O Swift entrega TELA_TEXTOS (Textos.swift) no idioma escolhido; telaIdioma() troca na hora.
+  let textos = (typeof TELA_TEXTOS === 'object' && TELA_TEXTOS) || {};
+  function aplicarTextos() {
+    let st = document.getElementById('tela-textos');
+    if (!st) { st = document.createElement('style'); st.id = 'tela-textos'; (document.head || html).appendChild(st); }
+    st.textContent = ':root{--tela-a-seguir:' + JSON.stringify(textos.aSeguir || 'A seguir') + '}';
+    if (painel) {
+      const dicas = [['.tc-sair', textos.sair], ['.tc-play', textos.tocar]];
+      dicas.forEach(([sel, txt]) => { const b = painel.querySelector(sel); if (b && txt) b.title = txt; });
+      const pulos = painel.querySelectorAll('.tc-pulo');
+      if (pulos[0] && textos.voltar) pulos[0].title = textos.voltar;
+      if (pulos[1] && textos.avancar) pulos[1].title = textos.avancar;
+    }
+  }
+  aplicarTextos();
+  document.addEventListener('DOMContentLoaded', aplicarTextos);
+  window.telaIdioma = (t) => { textos = t || {}; aplicarTextos(); };
 
   function arrumar() {
     porEstilo();

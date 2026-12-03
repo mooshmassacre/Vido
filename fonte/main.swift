@@ -8,6 +8,11 @@ import WebKit
 let SITE = "https://www.youtube.com"
 let ABA_INICIAL = "/feed/subscriptions"
 let INICIO = URL(string: SITE + ABA_INICIAL)!
+// a aba Música é outro site (o YouTube Music): o "caminho" dela já é o endereço completo
+let ABA_MUSICA = "https://music.youtube.com/"
+func enderecoDaAba(_ caminho: String) -> URL {
+  URL(string: caminho.hasPrefix("https://") ? caminho : SITE + caminho)!
+}
 // Agente de Safari: o Google recusa login em navegador que ele não reconhece
 let AGENTE = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
@@ -19,6 +24,7 @@ let SECOES: [Secao] = [
   Secao(nome: "Histórico", simbolo: "clock.arrow.circlepath", caminho: "/feed/history"),
   Secao(nome: "Playlists", simbolo: "list.bullet.rectangle", caminho: "/feed/playlists"),
   Secao(nome: "Canais", simbolo: "person.2", caminho: "/feed/channels"),
+  Secao(nome: "Música", simbolo: "music.note", caminho: ABA_MUSICA),
 ]
 
 // hosts que abrem dentro do app; o resto vai pro navegador padrão
@@ -41,6 +47,11 @@ func recurso(_ nome: String, _ ext: String) -> String {
   guard let u = Bundle.main.url(forResource: nome, withExtension: ext),
         let s = try? String(contentsOf: u, encoding: .utf8) else { return "" }
   return s
+}
+
+func textoDaPaginaJSON() -> String {
+  let d = try! JSONSerialization.data(withJSONObject: textosDaPagina(), options: [.sortedKeys])
+  return String(data: d, encoding: .utf8)!
 }
 
 func textoJS(_ s: String) -> String {
@@ -88,7 +99,10 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   var abaAtual = ABA_INICIAL
   let conteudo = WKUserContentController()
   let fundo = NSView()
-  var olhos: [NSKeyValueObservation] = []
+  // observadores de cada página, liberados junto com ela (antes só cresciam)
+  var olhos: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
+  // páginas de trás que o macOS fechou pra liberar memória: recarregam só quando voltarem à vista
+  var caidas = Set<ObjectIdentifier>()
   var filaPre: [String] = []
   weak var carregandoPre: WKWebView?
   var comecouPre = false
@@ -115,12 +129,19 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     if !adblock.isEmpty {
       uc.addUserScript(WKUserScript(source: adblock, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
-    // 2) Forçar HTML5 + tema + regras da tela
-    let fonte = "if (/(^|\\.)youtube\\.com$/.test(location.hostname)) {\nconst TELA_CLARO = \(claro);\nconst TELA_SEM_REC = \(semRec);\nconst TELA_CSS = \(textoJS(recurso("estilo", "css")));\n\(recurso("tela", "js"))\n}"
+    // 2) Forçar tema + regras da tela (no YouTube Music o estilo do Brisa não entra)
+    let fonte = "if (/(^|\\.)youtube\\.com$/.test(location.hostname) && location.hostname !== 'music.youtube.com') {\nconst TELA_CLARO = \(claro);\nconst TELA_SEM_REC = \(semRec);\nconst TELA_TEXTOS = \(textoDaPaginaJSON());\nconst TELA_CSS = \(textoJS(recurso("estilo", "css")));\n\(recurso("tela", "js"))\n}"
     uc.addUserScript(WKUserScript(source: fonte, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    // 3) Script de injeção de ?html5=1 em todos os links do YouTube
-    let html5link = "document.addEventListener('click', function(ev) { var a = ev.target.closest && ev.target.closest('a[href]'); if (!a || !a.href.includes('youtube')) return; if (a.href.indexOf('html5=1') === -1) { a.href += (a.href.indexOf('?') !== -1 ? '&' : '?') + 'html5=1'; } });"
-    uc.addUserScript(WKUserScript(source: html5link, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    // no YouTube Music o estilo do Brisa não entra (quebraria a página dele): só some a barra de rolagem,
+    // como no resto do app. A rolagem continua pelo trackpad e pelo mouse.
+    let musica = """
+      if (location.hostname === 'music.youtube.com') {
+        const s = document.createElement('style');
+        s.textContent = 'html, body, * { scrollbar-width: none !important; } ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }';
+        (document.head || document.documentElement).appendChild(s);
+      }
+      """
+    uc.addUserScript(WKUserScript(source: musica, injectionTime: .atDocumentStart, forMainFrameOnly: true))
   }
 
   var claro: Bool { UserDefaults.standard.bool(forKey: "temaClaro") }
@@ -191,7 +212,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     paginas[ABA_INICIAL] = web
     mostrar(web)
     aplicarTemaNaJanela()
-    web.load(URLRequest(url: INICIO))
+    avisarIdiomaAoYouTube { [weak self] in self?.web.load(URLRequest(url: INICIO)) }
     // a cada 10 min, as abas pré-carregadas que estão paradas na página inicial delas se atualizam por trás
     relogioAtualizar = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in self?.atualizarAbasPorTras() }
     ligarDepuracao()
@@ -201,15 +222,17 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   func prepararPagina(_ v: WKWebView) {
     v.frame = fundo.bounds
     v.autoresizingMask = [.width, .height]
+    if paginaDaMusica(v) { ajustarMolduraDaMusica() }
     v.navigationDelegate = self
     v.uiDelegate = self
     v.underPageBackgroundColor = corDeFundo
+    v.appearance = aparenciaDaPagina(v)
     // as de trás ficam transparentes (não escondidas): assim o navegador continua desenhando
     // a página delas, e a troca de aba já mostra tudo pronto
     v.alphaValue = 0
     // página nova entra por baixo de todas: transparente, ela ainda recebe clique e rolagem se ficar na frente
     fundo.addSubview(v, positioned: .below, relativeTo: nil)
-    olhos += [
+    olhos[ObjectIdentifier(v)] = [
       v.observe(\.url, options: [.new]) { [weak self, weak v] _, _ in
         guard let self = self, let v = v, v === self.web else { return }
         self.marcarSecao()
@@ -217,6 +240,15 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       v.observe(\.canGoBack) { [weak self, weak v] _, _ in if let self = self, v === self.web { self.atualizarSetas() } },
       v.observe(\.canGoForward) { [weak self, weak v] _, _ in if let self = self, v === self.web { self.atualizarSetas() } },
     ]
+  }
+  // a página do YouTube Music fica abaixo da barra de vidro, em vez de por baixo dela
+  var paginaMusica: WKWebView? { paginas[ABA_MUSICA] }
+  func paginaDaMusica(_ v: WKWebView) -> Bool { v === paginaMusica }
+  func ajustarMolduraDaMusica() {
+    guard let v = paginaMusica, let w = window else { return }
+    let barra = max(0, w.frame.height - w.contentLayoutRect.height)
+    v.frame = NSRect(x: 0, y: 0, width: fundo.bounds.width, height: max(0, fundo.bounds.height - barra))
+    v.autoresizingMask = [.width, .height]
   }
   func mostrar(_ v: WKWebView) {
     fundo.addSubview(v, positioned: .below, relativeTo: alca)   // vai pra frente das outras páginas
@@ -226,10 +258,10 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   @discardableResult func criarPagina(_ caminho: String) -> WKWebView {
     if let v = paginas[caminho] { return v }
     let v = Janela.novaPagina(conteudo)
-    prepararPagina(v)
     paginas[caminho] = v
+    prepararPagina(v)
     if web !== v { fundo.addSubview(web, positioned: .below, relativeTo: alca) }
-    v.load(URLRequest(url: URL(string: SITE + caminho)!))
+    v.load(URLRequest(url: enderecoDaAba(caminho)))
     return v
   }
   // Desligado: só carrega ao clicar. Principais: as 4 primeiras abas. Todas: todas as abas visíveis.
@@ -266,11 +298,17 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     UserDefaults.standard.set(modo, forKey: "preCarregar")
     // libera a memória das abas que saíram da lista (menos a que está à vista)
     let manter = Set(abasParaPreCarregar + [abaAtual, ABA_INICIAL])
-    for (c, v) in paginas where !manter.contains(c) { v.removeFromSuperview(); paginas[c] = nil }
+    for (c, v) in paginas where !manter.contains(c) { descartarPagina(c, v) }
     comecarPreCarregamento()
   }
+  func descartarPagina(_ caminho: String, _ v: WKWebView) {
+    v.removeFromSuperview()
+    olhos[ObjectIdentifier(v)] = nil
+    caidas.remove(ObjectIdentifier(v))
+    paginas[caminho] = nil
+  }
   func atualizarAbasPorTras() {
-    for (c, v) in paginas where v !== web && caminhoDe(v) == c && !v.isLoading { v.reload() }
+    for (c, v) in paginas where v !== web && caminhoDe(v) == c && !v.isLoading && !caidas.contains(ObjectIdentifier(v)) { v.reload() }
   }
   func caminhoDe(_ v: WKWebView) -> String? {
     guard let u = v.url else { return nil }
@@ -295,13 +333,13 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       navegar.segmentStyle = .separated
       navegar.setImage(NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "Voltar"), forSegment: 0)
       navegar.setImage(NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Avançar"), forSegment: 1)
-      navegar.setToolTip("Voltar", forSegment: 0)
-      navegar.setToolTip("Avançar", forSegment: 1)
+      navegar.setToolTip(tr("Voltar"), forSegment: 0)
+      navegar.setToolTip(tr("Avançar"), forSegment: 1)
       navegar.target = self
       navegar.action = #selector(clicouNavegar(_:))
       let item = NSToolbarItem(itemIdentifier: id)
       item.view = navegar
-      item.label = "Navegar"
+      item.label = tr("Navegar")
       atualizarSetas()
       return item
     case .secoes:
@@ -312,11 +350,11 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       montarAbas()
       let item = NSToolbarItem(itemIdentifier: id)
       item.view = secoes
-      item.label = "Seções"
+      item.label = tr("Seções")
       return item
     case .busca:
       let item = NSSearchToolbarItem(itemIdentifier: id)
-      item.searchField.placeholderString = "Buscar no YouTube"
+      item.searchField.placeholderString = tr("Buscar no YouTube")
       item.searchField.sendsWholeSearchString = true
       item.searchField.target = self
       item.searchField.action = #selector(buscou(_:))
@@ -345,8 +383,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       return item
     case .cinema:
       let item = NSToolbarItem(itemIdentifier: id)
-      item.label = "Modo cinema"
-      item.toolTip = "Modo cinema: só o vídeo na janela (⌘⇧C)"
+      item.label = tr("Modo cinema")
+      item.toolTip = tr("Modo cinema: só o vídeo na janela (⌘⇧C)")
       let imgCinema = NSImage(systemSymbolName: "tv", accessibilityDescription: "Modo cinema") ?? NSImage()
       imgCinema.isTemplate = true
       item.image = imgCinema
@@ -359,8 +397,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       return item
     case .tema:
       let item = NSToolbarItem(itemIdentifier: id)
-      item.label = "Tema"
-      item.toolTip = "Alternar modo claro e escuro"
+      item.label = tr("Tema")
+      item.toolTip = tr("Alternar modo claro e escuro")
       item.target = self
       item.action = #selector(alternarTema)
       item.isBordered = true
@@ -369,7 +407,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       return item
     case .conta:
       let item = NSMenuToolbarItem(itemIdentifier: id)
-      item.label = "Conta"
+      item.label = tr("Conta")
       item.showsIndicator = false
       menuConta.delegate = self
       item.menu = menuConta
@@ -417,43 +455,56 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       m.addItem(raiz)
     }
     // conta do YouTube
-    let titulo = NSMenuItem(title: "Conta do YouTube", action: nil, keyEquivalent: ""); titulo.isEnabled = false
+    let titulo = NSMenuItem(title: tr("Conta do YouTube"), action: nil, keyEquivalent: ""); titulo.isEnabled = false
     m.addItem(titulo)
-    add("Entrar na conta do Google", #selector(entrar), "person.badge.plus")
-    add("Trocar de conta", #selector(trocarConta), "person.2")
-    add("Notificações", #selector(notificacoes), "bell")
-    add("Configurações do YouTube", #selector(configuracoes), "gearshape")
-    add("Sair da conta", #selector(sairDaConta), "rectangle.portrait.and.arrow.right")
+    add(tr("Entrar na conta do Google"), #selector(entrar), "person.badge.plus")
+    add(tr("Trocar de conta"), #selector(trocarConta), "person.2")
+    add(tr("Notificações"), #selector(notificacoes), "bell")
+    add(tr("Configurações do YouTube"), #selector(configuracoes), "gearshape")
+    add(tr("Sair da conta"), #selector(sairDaConta), "rectangle.portrait.and.arrow.right")
     m.addItem(.separator())
     // ajustes do app
-    let ajustes = NSMenuItem(title: "Ajustes do app", action: nil, keyEquivalent: ""); ajustes.isEnabled = false
+    let ajustes = NSMenuItem(title: tr("Ajustes do app"), action: nil, keyEquivalent: ""); ajustes.isEnabled = false
     m.addItem(ajustes)
-    sub("Abas na barra", "rectangle.split.3x1", itensDeAbas())
-    let escuro = NSMenuItem(title: "Escuro", action: #selector(escolherTema(_:)), keyEquivalent: ""); escuro.tag = 0
-    let clarinho = NSMenuItem(title: "Claro", action: #selector(escolherTema(_:)), keyEquivalent: ""); clarinho.tag = 1
+    sub(tr("Abas na barra"), "rectangle.split.3x1", itensDeAbas())
+    let escuro = NSMenuItem(title: tr("Escuro"), action: #selector(escolherTema(_:)), keyEquivalent: ""); escuro.tag = 0
+    let clarinho = NSMenuItem(title: tr("Claro"), action: #selector(escolherTema(_:)), keyEquivalent: ""); clarinho.tag = 1
     for i in [escuro, clarinho] { i.target = self; i.state = (i.tag == 1) == claro ? .on : .off }
-    sub("Tema", "circle.lefthalf.filled", [escuro, clarinho])
-    let rec = NSMenuItem(title: "Recomendações ao lado dos comentários", action: #selector(alternarRecomendacoes), keyEquivalent: "")
+    sub(tr("Tema"), "circle.lefthalf.filled", [escuro, clarinho])
+    let auto = NSMenuItem(title: tr("Automático (do Mac)"), action: #selector(escolherIdioma(_:)), keyEquivalent: "")
+    auto.representedObject = "auto"
+    let idiomas = [auto, .separator()] + Idioma.allCases.map { i -> NSMenuItem in
+      let item = NSMenuItem(title: i.nome, action: #selector(escolherIdioma(_:)), keyEquivalent: "")
+      item.representedObject = i.rawValue
+      return item
+    }
+    for i in idiomas where !i.isSeparatorItem {
+      i.target = self
+      i.state = (i.representedObject as? String) == escolhaDeIdioma ? .on : .off
+    }
+    sub(tr("Idioma"), "globe", idiomas)
+    let rec = NSMenuItem(title: tr("Recomendações ao lado dos comentários"), action: #selector(alternarRecomendacoes), keyEquivalent: "")
     rec.target = self; rec.state = semRecomendacoes ? .off : .on
     rec.image = NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: nil)
     m.addItem(rec)
-    let zoom = NSMenuItem(title: "Tamanho: \(Int((web.pageZoom * 100).rounded()))%", action: nil, keyEquivalent: ""); zoom.isEnabled = false
-    let mais = NSMenuItem(title: "Aumentar", action: #selector(aumentarZoom), keyEquivalent: "")
-    let menos = NSMenuItem(title: "Diminuir", action: #selector(diminuirZoom), keyEquivalent: "")
-    let normal = NSMenuItem(title: "Tamanho normal", action: #selector(zoomNormal), keyEquivalent: "")
+    let zoom = NSMenuItem(title: String(format: tr("Tamanho: %d%%"), Int((web.pageZoom * 100).rounded())), action: nil, keyEquivalent: ""); zoom.isEnabled = false
+    let mais = NSMenuItem(title: tr("Aumentar"), action: #selector(aumentarZoom), keyEquivalent: "")
+    let menos = NSMenuItem(title: tr("Diminuir"), action: #selector(diminuirZoom), keyEquivalent: "")
+    let normal = NSMenuItem(title: tr("Tamanho normal"), action: #selector(zoomNormal), keyEquivalent: "")
     for i in [mais, menos, normal] { i.target = self }
-    sub("Tamanho da interface", "textformat.size", [zoom, .separator(), mais, menos, normal])
-    let pre: [(String, String)] = [("desligado", "Desligado (carrega ao clicar)"),
-                                   ("principais", "Principais (Inscrições, Assistir mais tarde, Indicações e Histórico)"),
-                                   ("todas", "Todas as abas")]
+    sub(tr("Tamanho da interface"), "textformat.size", [zoom, .separator(), mais, menos, normal])
+    let principais = SECOES.prefix(4).map { tr($0.nome) }
+    let pre: [(String, String)] = [("desligado", tr("Desligado (carrega ao clicar)")),
+                                   ("principais", tr("Principais") + " (" + principais.dropLast().joined(separator: ", ") + " " + tr("e") + " " + principais.last! + ")"),
+                                   ("todas", tr("Todas as abas"))]
     let itensPre = pre.map { (modo, nome) -> NSMenuItem in
       let i = NSMenuItem(title: nome, action: #selector(escolherPre(_:)), keyEquivalent: "")
       i.target = self; i.representedObject = modo; i.state = modoPre == modo ? .on : .off
       return i
     }
-    let nota = NSMenuItem(title: "Cada aba carregada usa uns 200 a 400 MB de memória", action: nil, keyEquivalent: "")
+    let nota = NSMenuItem(title: tr("Cada aba carregada usa uns 400 a 650 MB de memória"), action: nil, keyEquivalent: "")
     nota.isEnabled = false
-    sub("Pré-carregar abas", "bolt.horizontal", itensPre + [.separator(), nota])
+    sub(tr("Pré-carregar abas"), "bolt.horizontal", itensPre + [.separator(), nota])
   }
   // coluna "A seguir" na página do vídeo: dá pra esconder e ficar só com o player e os comentários
   var semRecomendacoes: Bool { UserDefaults.standard.bool(forKey: "semRecomendacoes") }
@@ -462,6 +513,67 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     UserDefaults.standard.set(sem, forKey: "semRecomendacoes")
     Janela.porScript(conteudo, claro: claro)
     for v in paginas.values { v.evaluateJavaScript("window.telaRecomendacoes && window.telaRecomendacoes(\(!sem))") }
+  }
+  // ---------- idioma ----------
+  @objc func escolherIdioma(_ m: NSMenuItem) {
+    guard let escolha = m.representedObject as? String, escolha != escolhaDeIdioma else { return }
+    if escolha == "auto" {
+      UserDefaults.standard.removeObject(forKey: "idioma")
+      UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+    } else {
+      UserDefaults.standard.set(escolha, forKey: "idioma")
+      // os textos do próprio macOS (menu Janela, painel Sobre) seguem na próxima abertura do app
+      UserDefaults.standard.set([escolha == "pt" ? "pt-BR" : escolha], forKey: "AppleLanguages")
+    }
+    aplicarIdioma()
+  }
+  // O YouTube guarda o idioma da interface dele no cookie PREF (hl=...). Com um idioma escolhido na mão,
+  // o Brisa grava o mesmo ali, pra os botões e rótulos do YouTube e do YouTube Music seguirem o app.
+  // No Automático, tira o hl: o YouTube volta a seguir o idioma do Mac ou o da conta.
+  // O texto que as pessoas escrevem (descrição, comentários) continua como foi escrito.
+  func codigoDoYouTube() -> String? {
+    guard let escolhido = Idioma(rawValue: escolhaDeIdioma) else { return nil }
+    switch escolhido {
+    case .pt: return "pt"
+    case .en: return Locale.current.region?.identifier == "GB" ? "en-GB" : "en"
+    case .es: return Locale.current.region?.identifier == "ES" ? "es" : "es-419"
+    }
+  }
+  func avisarIdiomaAoYouTube(_ depois: @escaping () -> Void) {
+    let loja = WKWebsiteDataStore.default().httpCookieStore
+    loja.getAllCookies { [weak self] cookies in
+      guard let self = self else { return }
+      let atual = cookies.first { $0.name == "PREF" && $0.domain.hasSuffix("youtube.com") }
+      var partes = (atual?.value ?? "").split(separator: "&").map(String.init).filter { !$0.isEmpty && !$0.hasPrefix("hl=") }
+      if let hl = self.codigoDoYouTube() { partes.append("hl=" + hl) }
+      let valor = partes.joined(separator: "&")
+      if (atual?.value ?? "") == valor { DispatchQueue.main.async(execute: depois); return }
+      guard let novo = HTTPCookie(properties: [
+        .domain: ".youtube.com", .path: "/", .name: "PREF", .value: valor, .secure: "TRUE",
+        .expires: Date(timeIntervalSinceNow: 60 * 60 * 24 * 365 * 2),
+      ]) else { DispatchQueue.main.async(execute: depois); return }
+      loja.setCookie(novo) { DispatchQueue.main.async(execute: depois) }
+    }
+  }
+  func aplicarIdioma() {
+    Janela.porScript(conteudo, claro: claro)
+    let js = "window.telaIdioma && window.telaIdioma(\(textoDaPaginaJSON()))"
+    for v in paginas.values { v.evaluateJavaScript(js) }
+    montarAbas()
+    navegar.setToolTip(tr("Voltar"), forSegment: 0)
+    navegar.setToolTip(tr("Avançar"), forSegment: 1)
+    busca?.searchField.placeholderString = tr("Buscar no YouTube")
+    botaoCinema?.label = tr("Modo cinema")
+    botaoCinema?.toolTip = tr("Modo cinema: só o vídeo na janela (⌘⇧C)")
+    botaoTema?.label = tr("Tema")
+    botaoTema?.toolTip = tr("Alternar modo claro e escuro")
+    botaoConta?.label = tr("Conta")
+    (NSApp.delegate as? Delegado)?.montarMenu()
+    avisarIdiomaAoYouTube { [weak self] in
+      guard let self = self else { return }
+      // a aba Música só recarrega se estiver à vista, pra não cortar a música tocando por trás
+      for (c, v) in self.paginas where c != ABA_MUSICA || v === self.web { v.reload() }
+    }
   }
   @objc func escolherTema(_ m: NSMenuItem) { if (m.tag == 1) != claro { alternarTema() } }
 
@@ -492,10 +604,12 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       }
       if url.hasPrefix("//") { url = "https:" + url }
       guard url != self.fotoContaURL, let u = URL(string: url) else { return }
-      self.fotoContaURL = url
-      URLSession.shared.dataTask(with: u) { d, _, _ in
-        guard let d = d, let img = NSImage(data: d) else { return }
+      // a foto só fica marcada como baixada depois que chega: se a rede falhar, a próxima página tenta de novo
+      URLSession.shared.dataTask(with: u) { [weak self] d, resp, _ in
+        guard let d = d, (resp as? HTTPURLResponse)?.statusCode == 200, let img = NSImage(data: d) else { return }
         DispatchQueue.main.async {
+          guard let self = self else { return }
+          self.fotoContaURL = url
           self.botaoConta?.image = Janela.redonda(img)
           UserDefaults.standard.set(d, forKey: "fotoConta")
         }
@@ -515,8 +629,11 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   @objc func alternarCinema() { cinema ? sairCinema() : entrarCinema() }
   func entrarCinema() {
     guard web.url?.path == "/watch", let w = window else { return }
-    web.evaluateJavaScript("window.telaCinema ? window.telaCinema(true) : false") { [weak self] r, _ in
+    let pagina = web
+    pagina.evaluateJavaScript("window.telaCinema ? window.telaCinema(true) : false") { [weak self] r, _ in
       guard let self = self, (r as? Bool) == true else { return }
+      // trocou de aba enquanto a página respondia: desfaz lá e não esconde a barra na aba nova
+      guard pagina === self.web else { pagina.evaluateJavaScript("window.telaCinema && window.telaCinema(false)"); return }
       self.cinema = true
       w.toolbar?.isVisible = false
       self.posicionarAlca()
@@ -538,6 +655,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     let altura = cinema ? 38 : max(38, barra)
     alca.frame = NSRect(x: 0, y: v.bounds.height - altura, width: v.bounds.width, height: altura)
     alca.autoresizingMask = [.width, .minYMargin]
+    ajustarMolduraDaMusica()
   }
   func botoesDaJanela(ver: Bool) {
     for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
@@ -568,9 +686,19 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   }
   var corDeFundo: NSColor { claro ? NSColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1) : NSColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1) }
   func aplicarTemaNaJanela() {
-    window?.appearance = NSAppearance(named: claro ? .aqua : .darkAqua)
-    window?.backgroundColor = corDeFundo
-    for v in paginas.values { v.underPageBackgroundColor = corDeFundo }
+    let escura = !claro || abaAtual == ABA_MUSICA
+    window?.appearance = NSAppearance(named: escura ? .darkAqua : .aqua)
+    window?.backgroundColor = abaAtual == ABA_MUSICA ? .black : corDeFundo
+    for v in paginas.values {
+      v.underPageBackgroundColor = corDeFundo
+      v.appearance = aparenciaDaPagina(v)
+    }
+  }
+  // Cada página tem o tema preso: a do Music sempre escura, as do YouTube no tema escolhido.
+  // Sem isso, as páginas herdavam o escuro da janela quando a aba Música ficava à vista, e alguns textos
+  // do YouTube (nome do canal, botão "Inscrito") ficavam com a cor clara do tema escuro no tema claro.
+  func aparenciaDaPagina(_ v: WKWebView) -> NSAppearance? {
+    NSAppearance(named: (paginaDaMusica(v) || !claro) ? .darkAqua : .aqua)
   }
   func atualizarIconeTema() {
     // mostra o que o clique vai fazer: lua no claro (vai pro escuro), sol no escuro (vai pro claro)
@@ -610,24 +738,26 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   func navegarAba(_ caminho: String) {
     if cinema { sairCinema() }
     if caminho == abaAtual { voltarAoInicioDaAba(web, caminho); return }
-    pausarVideos(web)
+    if abaAtual != ABA_MUSICA { pausarVideos(web) }
     let v = paginas[caminho] ?? criarPagina(caminho)
+    if caidas.remove(ObjectIdentifier(v)) != nil { v.reload() }
     abaAtual = caminho
     web = v
     mostrar(v)
+    aplicarTemaNaJanela()
     atualizarSetas()
     marcarSecao()
     avisarAlturaDaBarra(forcar: true, em: v)
     window?.makeFirstResponder(v)
   }
   func voltarAoInicioDaAba(_ v: WKWebView, _ caminho: String) {
-    guard let host = v.url?.host, host.hasSuffix("youtube.com") else {
-      v.load(URLRequest(url: URL(string: SITE + caminho)!)); return
+    guard let host = v.url?.host?.lowercased(), host == "youtube.com" || host.hasSuffix(".youtube.com") else {
+      v.load(URLRequest(url: enderecoDaAba(caminho))); return
     }
     v.callAsyncJavaScript("return window.telaNavegar ? await window.telaNavegar(c) : false",
                           arguments: ["c": caminho], in: nil, in: .page) { [weak v] r in
       if case .success(let ok) = r, (ok as? Bool) == true { return }
-      v?.load(URLRequest(url: URL(string: SITE + caminho)!))
+      v?.load(URLRequest(url: enderecoDaAba(caminho)))
     }
   }
 
@@ -638,8 +768,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     let abas = abasVisiveis
     secoes.segmentCount = abas.count
     for (i, s) in abas.enumerated() {
-      secoes.setLabel(s.nome, forSegment: i)
-      secoes.setToolTip(s.nome, forSegment: i)
+      secoes.setLabel(tr(s.nome), forSegment: i)
+      secoes.setToolTip(tr(s.nome), forSegment: i)
       secoes.setWidth(0, forSegment: i)
     }
     secoes.invalidateIntrinsicContentSize()
@@ -651,24 +781,25 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     var ocultas = abasOcultas
     if let i = ocultas.firstIndex(of: caminho) { ocultas.remove(at: i) } else { ocultas.append(caminho) }
     UserDefaults.standard.set(ocultas, forKey: "abasOcultas")
+    if ocultas.contains(abaAtual) { navegarAba(ABA_INICIAL) }   // escondeu a aba em que estava: vai pras Inscrições
     montarAbas()
     if comecouPre { comecarPreCarregamento() }
   }
   func itensDeAbas() -> [NSMenuItem] {
     SECOES.map { s in
-      let i = NSMenuItem(title: s.nome, action: #selector(alternarAba(_:)), keyEquivalent: "")
+      let i = NSMenuItem(title: tr(s.nome), action: #selector(alternarAba(_:)), keyEquivalent: "")
       i.target = self
       i.representedObject = s.caminho
       i.image = NSImage(systemSymbolName: s.simbolo, accessibilityDescription: nil)
       let fixa = s.caminho == "/feed/subscriptions"
       i.state = fixa || !abasOcultas.contains(s.caminho) ? .on : .off
-      if fixa { i.action = nil; i.toolTip = "Inscrições fica sempre na barra" }
+      if fixa { i.action = nil; i.toolTip = tr("Inscrições fica sempre na barra") }
       return i
     }
   }
   // o menu Visualizar > Abas na Barra é montado na hora de abrir, pra mostrar o estado atual
   func menuDeAbas() -> NSMenu {
-    let m = NSMenu(title: "Abas na Barra")
+    let m = NSMenu(title: tr("Abas na Barra"))
     m.identifier = NSUserInterfaceItemIdentifier("abas")
     m.delegate = self
     return m
@@ -679,7 +810,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   @objc func buscou(_ campo: NSSearchField) {
     let t = campo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !t.isEmpty, let q = t.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return }
-    abrir(SITE + "/results?search_query=" + q.replacingOccurrences(of: "&", with: "%26").replacingOccurrences(of: "+", with: "%2B"))
+    let termo = q.replacingOccurrences(of: "&", with: "%26").replacingOccurrences(of: "+", with: "%2B")
+    abrir(abaAtual == ABA_MUSICA ? ABA_MUSICA + "search?q=" + termo : SITE + "/results?search_query=" + termo)
     window?.makeFirstResponder(web)
   }
   @objc func focarBusca() {
@@ -752,8 +884,9 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     // Shorts abre como vídeo normal
     if hostDeDentro(u.host), u.path.hasPrefix("/shorts/") {
       let id = u.path.dropFirst("/shorts/".count).split(separator: "/").first.map(String.init) ?? ""
+      let valido = !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
       decisionHandler(.cancel)
-      w.load(URLRequest(url: URL(string: SITE + (id.isEmpty ? ABA_INICIAL : "/watch?v=" + id))!))
+      w.load(URLRequest(url: URL(string: SITE + (valido ? "/watch?v=" + id : ABA_INICIAL))!))
       return
     }
     if !hostDeDentro(u.host), u.scheme == "http" || u.scheme == "https" {
@@ -770,7 +903,11 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     return nil
   }
 
-  func webViewWebContentProcessDidTerminate(_ w: WKWebView) { w.reload() }
+  // O macOS fecha o processo das páginas de trás quando falta memória (com pré-carregamento, cada aba pesa
+  // centenas de MB). Recarregar todas na hora trazia a falta de memória de volta: só a da vista recarrega já.
+  func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+    if w === web { w.reload() } else { caidas.insert(ObjectIdentifier(w)) }
+  }
 
   // ---------- modo de teste: só liga com YT_DEPURAR=<pasta> no ambiente ----------
   // <pasta>/comando.js é rodado na página e a resposta vai pra resultado.txt;
@@ -794,7 +931,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       let est = pasta.appendingPathComponent("estado")
       if fm.fileExists(atPath: est.path) {
         try? fm.removeItem(at: est)
-        let linhas = self.paginas.map { c, v in "\(c) | carregando=\(v.isLoading) | url=\(v.url?.absoluteString ?? "-") | vista=\(v === self.web)" }
+        let linhas = self.paginas.map { c, v in "\(c) | carregando=\(v.isLoading) | url=\(v.url?.absoluteString ?? "-") | vista=\(v === self.web) | tema=\(v.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "escuro" : "claro")" }
         let frente = self.fundo.subviews.last(where: { $0 is WKWebView }) as? WKWebView
         let nomeFrente = self.paginas.first(where: { $0.value === frente })?.key ?? "?"
         let texto = "abaAtual=\(self.abaAtual) frente=\(nomeFrente) modo=\(self.modoPre) fila=\(self.filaPre)\n" + linhas.sorted().joined(separator: "\n")
@@ -863,12 +1000,12 @@ final class Delegado: NSObject, NSApplicationDelegate {
   func montarMenu() {
     let barra = NSMenu()
     func menu(_ titulo: String, _ itens: [NSMenuItem]) {
-      let raiz = NSMenuItem(); let m = NSMenu(title: titulo)
+      let raiz = NSMenuItem(); let m = NSMenu(title: tr(titulo))
       itens.forEach { m.addItem($0) }
       raiz.submenu = m; barra.addItem(raiz)
     }
     func item(_ t: String, _ a: Selector?, _ k: String = "", _ mods: NSEvent.ModifierFlags = .command, alvo: AnyObject? = nil, tag: Int = 0) -> NSMenuItem {
-      let i = NSMenuItem(title: t, action: a, keyEquivalent: k)
+      let i = NSMenuItem(title: tr(t.trimmingCharacters(in: .whitespaces)), action: a, keyEquivalent: k)
       i.keyEquivalentModifierMask = mods; i.target = alvo; i.tag = tag
       return i
     }
@@ -895,7 +1032,7 @@ final class Delegado: NSObject, NSApplicationDelegate {
     var ver: [NSMenuItem] = SECOES.enumerated().map { i, s in
       item(s.nome, #selector(Janela.irParaSecao(_:)), "\(i + 1)", tag: i)
     }
-    let abas = NSMenuItem(title: "Abas na Barra", action: nil, keyEquivalent: "")
+    let abas = NSMenuItem(title: tr("Abas na Barra"), action: nil, keyEquivalent: "")
     abas.submenu = janela.menuDeAbas()
     ver += [abas]
     ver += [.separator(), item("Picture-in-Picture", #selector(Janela.alternarPIP), "p", [.command]),
@@ -913,7 +1050,7 @@ final class Delegado: NSObject, NSApplicationDelegate {
       item("Voltar", #selector(Janela.voltar), "["),
       item("Avançar", #selector(Janela.avancar), "]"),
     ])
-    let janelaMenu = NSMenu(title: "Janela")
+    let janelaMenu = NSMenu(title: tr("Janela"))
     janelaMenu.addItem(item("Minimizar", #selector(NSWindow.performMiniaturize(_:)), "m"))
     janelaMenu.addItem(item("Zoom", #selector(NSWindow.performZoom(_:))))
     let raizJanela = NSMenuItem(); raizJanela.submenu = janelaMenu; barra.addItem(raizJanela)

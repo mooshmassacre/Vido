@@ -194,7 +194,8 @@ ytd-browse[page-subtype="subscriptions"] ytd-rich-grid-renderer > #title-contain
 /* A área do player segue o formato do vídeo (o YouTube põe a proporção em --ytd-watch-flexy-width-ratio
    e --ytd-watch-flexy-height-ratio; sem elas, 16:9). Vai de borda a borda; se a janela for baixa,
    o player diminui pra caber e fica centralizado. Assim não sobra faixa preta embaixo nem dos lados. */
-html:not([tela-tela-cheia]) ytd-watch-flexy:not([fullscreen]) #full-bleed-container {
+/* só na janela normal: tela cheia e modo cinema têm as regras deles (esta é mais específica e venceria) */
+html:not([tela-tela-cheia]):not([tela-cinema]) ytd-watch-flexy:not([fullscreen]) #full-bleed-container {
   background: transparent !important;
   width: min(100%, calc((100vh - var(--tela-topo) - 72px) * var(--ytd-watch-flexy-width-ratio, 16) / var(--ytd-watch-flexy-height-ratio, 9))) !important;
   aspect-ratio: var(--ytd-watch-flexy-width-ratio, 16) / var(--ytd-watch-flexy-height-ratio, 9);
@@ -225,7 +226,7 @@ ytd-watch-flexy[theater] #secondary {
 
 /* "A seguir" em cima das recomendações, só por estilo */
 ytd-watch-flexy #secondary-inner::before {
-  content: "A seguir";
+  content: var(--tela-a-seguir, "A seguir");   /* o texto vem no idioma escolhido (tela.js) */
   display: block;
   font-family: var(--tela-fonte-titulo);
   font-size: 22px; font-weight: 700; letter-spacing: -.015em;

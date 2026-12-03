@@ -3,6 +3,8 @@
 // sobrescreve funções do player, detecta e pula anúncios em vídeo,
 // e limpa o DOM de forma eficiente.
 (() => {
+  // o YouTube Music tem DOM próprio; o bloqueador (e o CSS) não deve mexer nele
+  if (location.hostname === 'music.youtube.com') return;
   if (window.__brisaAd) return;
   window.__brisaAd = true;
 
