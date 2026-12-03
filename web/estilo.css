@@ -226,7 +226,7 @@ ytd-watch-flexy[theater] #secondary {
 
 /* "A seguir" em cima das recomendações, só por estilo */
 ytd-watch-flexy #secondary-inner::before {
-  content: "A seguir";
+  content: var(--tela-a-seguir, "A seguir");   /* o texto vem no idioma escolhido (tela.js) */
   display: block;
   font-family: var(--tela-fonte-titulo);
   font-size: 22px; font-weight: 700; letter-spacing: -.015em;

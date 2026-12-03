@@ -49,6 +49,11 @@ func recurso(_ nome: String, _ ext: String) -> String {
   return s
 }
 
+func textoDaPaginaJSON() -> String {
+  let d = try! JSONSerialization.data(withJSONObject: textosDaPagina(), options: [.sortedKeys])
+  return String(data: d, encoding: .utf8)!
+}
+
 func textoJS(_ s: String) -> String {
   let d = try! JSONSerialization.data(withJSONObject: [s], options: [])
   let a = String(data: d, encoding: .utf8)!
@@ -113,7 +118,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   static func porScript(_ uc: WKUserContentController, claro: Bool) {
     uc.removeAllUserScripts()
     let semRec = UserDefaults.standard.bool(forKey: "semRecomendacoes")
-    let fonte = "if (/(^|\\.)youtube\\.com$/.test(location.hostname) && location.hostname !== 'music.youtube.com') {\nconst TELA_CLARO = \(claro);\nconst TELA_SEM_REC = \(semRec);\nconst TELA_CSS = \(textoJS(recurso("estilo", "css")));\n\(recurso("tela", "js"))\n}"
+    let fonte = "if (/(^|\\.)youtube\\.com$/.test(location.hostname) && location.hostname !== 'music.youtube.com') {\nconst TELA_CLARO = \(claro);\nconst TELA_SEM_REC = \(semRec);\nconst TELA_TEXTOS = \(textoDaPaginaJSON());\nconst TELA_CSS = \(textoJS(recurso("estilo", "css")));\n\(recurso("tela", "js"))\n}"
     uc.addUserScript(WKUserScript(source: fonte, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     // no YouTube Music o estilo do Brisa não entra (quebraria a página dele): só some a barra de rolagem,
     // como no resto do app. A rolagem continua pelo trackpad e pelo mouse.
@@ -194,7 +199,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     paginas[ABA_INICIAL] = web
     mostrar(web)
     aplicarTemaNaJanela()
-    web.load(URLRequest(url: INICIO))
+    avisarIdiomaAoYouTube { [weak self] in self?.web.load(URLRequest(url: INICIO)) }
     // a cada 10 min, as abas pré-carregadas que estão paradas na página inicial delas se atualizam por trás
     relogioAtualizar = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in self?.atualizarAbasPorTras() }
     ligarDepuracao()
@@ -309,13 +314,13 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       navegar.segmentStyle = .separated
       navegar.setImage(NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "Voltar"), forSegment: 0)
       navegar.setImage(NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Avançar"), forSegment: 1)
-      navegar.setToolTip("Voltar", forSegment: 0)
-      navegar.setToolTip("Avançar", forSegment: 1)
+      navegar.setToolTip(tr("Voltar"), forSegment: 0)
+      navegar.setToolTip(tr("Avançar"), forSegment: 1)
       navegar.target = self
       navegar.action = #selector(clicouNavegar(_:))
       let item = NSToolbarItem(itemIdentifier: id)
       item.view = navegar
-      item.label = "Navegar"
+      item.label = tr("Navegar")
       atualizarSetas()
       return item
     case .secoes:
@@ -326,11 +331,11 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       montarAbas()
       let item = NSToolbarItem(itemIdentifier: id)
       item.view = secoes
-      item.label = "Seções"
+      item.label = tr("Seções")
       return item
     case .busca:
       let item = NSSearchToolbarItem(itemIdentifier: id)
-      item.searchField.placeholderString = "Buscar no YouTube"
+      item.searchField.placeholderString = tr("Buscar no YouTube")
       item.searchField.sendsWholeSearchString = true
       item.searchField.target = self
       item.searchField.action = #selector(buscou(_:))
@@ -339,8 +344,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       return item
     case .cinema:
       let item = NSToolbarItem(itemIdentifier: id)
-      item.label = "Modo cinema"
-      item.toolTip = "Modo cinema: só o vídeo na janela (⌘⇧C)"
+      item.label = tr("Modo cinema")
+      item.toolTip = tr("Modo cinema: só o vídeo na janela (⌘⇧C)")
       item.image = NSImage(systemSymbolName: "tv", accessibilityDescription: "Modo cinema")
       item.target = self
       item.action = #selector(alternarCinema)
@@ -351,8 +356,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       return item
     case .tema:
       let item = NSToolbarItem(itemIdentifier: id)
-      item.label = "Tema"
-      item.toolTip = "Alternar modo claro e escuro"
+      item.label = tr("Tema")
+      item.toolTip = tr("Alternar modo claro e escuro")
       item.target = self
       item.action = #selector(alternarTema)
       item.isBordered = true
@@ -361,7 +366,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       return item
     case .conta:
       let item = NSMenuToolbarItem(itemIdentifier: id)
-      item.label = "Conta"
+      item.label = tr("Conta")
       item.showsIndicator = false
       menuConta.delegate = self
       item.menu = menuConta
@@ -409,43 +414,56 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       m.addItem(raiz)
     }
     // conta do YouTube
-    let titulo = NSMenuItem(title: "Conta do YouTube", action: nil, keyEquivalent: ""); titulo.isEnabled = false
+    let titulo = NSMenuItem(title: tr("Conta do YouTube"), action: nil, keyEquivalent: ""); titulo.isEnabled = false
     m.addItem(titulo)
-    add("Entrar na conta do Google", #selector(entrar), "person.badge.plus")
-    add("Trocar de conta", #selector(trocarConta), "person.2")
-    add("Notificações", #selector(notificacoes), "bell")
-    add("Configurações do YouTube", #selector(configuracoes), "gearshape")
-    add("Sair da conta", #selector(sairDaConta), "rectangle.portrait.and.arrow.right")
+    add(tr("Entrar na conta do Google"), #selector(entrar), "person.badge.plus")
+    add(tr("Trocar de conta"), #selector(trocarConta), "person.2")
+    add(tr("Notificações"), #selector(notificacoes), "bell")
+    add(tr("Configurações do YouTube"), #selector(configuracoes), "gearshape")
+    add(tr("Sair da conta"), #selector(sairDaConta), "rectangle.portrait.and.arrow.right")
     m.addItem(.separator())
     // ajustes do app
-    let ajustes = NSMenuItem(title: "Ajustes do app", action: nil, keyEquivalent: ""); ajustes.isEnabled = false
+    let ajustes = NSMenuItem(title: tr("Ajustes do app"), action: nil, keyEquivalent: ""); ajustes.isEnabled = false
     m.addItem(ajustes)
-    sub("Abas na barra", "rectangle.split.3x1", itensDeAbas())
-    let escuro = NSMenuItem(title: "Escuro", action: #selector(escolherTema(_:)), keyEquivalent: ""); escuro.tag = 0
-    let clarinho = NSMenuItem(title: "Claro", action: #selector(escolherTema(_:)), keyEquivalent: ""); clarinho.tag = 1
+    sub(tr("Abas na barra"), "rectangle.split.3x1", itensDeAbas())
+    let escuro = NSMenuItem(title: tr("Escuro"), action: #selector(escolherTema(_:)), keyEquivalent: ""); escuro.tag = 0
+    let clarinho = NSMenuItem(title: tr("Claro"), action: #selector(escolherTema(_:)), keyEquivalent: ""); clarinho.tag = 1
     for i in [escuro, clarinho] { i.target = self; i.state = (i.tag == 1) == claro ? .on : .off }
-    sub("Tema", "circle.lefthalf.filled", [escuro, clarinho])
-    let rec = NSMenuItem(title: "Recomendações ao lado dos comentários", action: #selector(alternarRecomendacoes), keyEquivalent: "")
+    sub(tr("Tema"), "circle.lefthalf.filled", [escuro, clarinho])
+    let auto = NSMenuItem(title: tr("Automático (do Mac)"), action: #selector(escolherIdioma(_:)), keyEquivalent: "")
+    auto.representedObject = "auto"
+    let idiomas = [auto, .separator()] + Idioma.allCases.map { i -> NSMenuItem in
+      let item = NSMenuItem(title: i.nome, action: #selector(escolherIdioma(_:)), keyEquivalent: "")
+      item.representedObject = i.rawValue
+      return item
+    }
+    for i in idiomas where !i.isSeparatorItem {
+      i.target = self
+      i.state = (i.representedObject as? String) == escolhaDeIdioma ? .on : .off
+    }
+    sub(tr("Idioma"), "globe", idiomas)
+    let rec = NSMenuItem(title: tr("Recomendações ao lado dos comentários"), action: #selector(alternarRecomendacoes), keyEquivalent: "")
     rec.target = self; rec.state = semRecomendacoes ? .off : .on
     rec.image = NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: nil)
     m.addItem(rec)
-    let zoom = NSMenuItem(title: "Tamanho: \(Int((web.pageZoom * 100).rounded()))%", action: nil, keyEquivalent: ""); zoom.isEnabled = false
-    let mais = NSMenuItem(title: "Aumentar", action: #selector(aumentarZoom), keyEquivalent: "")
-    let menos = NSMenuItem(title: "Diminuir", action: #selector(diminuirZoom), keyEquivalent: "")
-    let normal = NSMenuItem(title: "Tamanho normal", action: #selector(zoomNormal), keyEquivalent: "")
+    let zoom = NSMenuItem(title: String(format: tr("Tamanho: %d%%"), Int((web.pageZoom * 100).rounded())), action: nil, keyEquivalent: ""); zoom.isEnabled = false
+    let mais = NSMenuItem(title: tr("Aumentar"), action: #selector(aumentarZoom), keyEquivalent: "")
+    let menos = NSMenuItem(title: tr("Diminuir"), action: #selector(diminuirZoom), keyEquivalent: "")
+    let normal = NSMenuItem(title: tr("Tamanho normal"), action: #selector(zoomNormal), keyEquivalent: "")
     for i in [mais, menos, normal] { i.target = self }
-    sub("Tamanho da interface", "textformat.size", [zoom, .separator(), mais, menos, normal])
-    let pre: [(String, String)] = [("desligado", "Desligado (carrega ao clicar)"),
-                                   ("principais", "Principais (Inscrições, Assistir mais tarde, Indicações e Histórico)"),
-                                   ("todas", "Todas as abas")]
+    sub(tr("Tamanho da interface"), "textformat.size", [zoom, .separator(), mais, menos, normal])
+    let principais = SECOES.prefix(4).map { tr($0.nome) }
+    let pre: [(String, String)] = [("desligado", tr("Desligado (carrega ao clicar)")),
+                                   ("principais", tr("Principais") + " (" + principais.dropLast().joined(separator: ", ") + " " + tr("e") + " " + principais.last! + ")"),
+                                   ("todas", tr("Todas as abas"))]
     let itensPre = pre.map { (modo, nome) -> NSMenuItem in
       let i = NSMenuItem(title: nome, action: #selector(escolherPre(_:)), keyEquivalent: "")
       i.target = self; i.representedObject = modo; i.state = modoPre == modo ? .on : .off
       return i
     }
-    let nota = NSMenuItem(title: "Cada aba carregada usa uns 200 a 400 MB de memória", action: nil, keyEquivalent: "")
+    let nota = NSMenuItem(title: tr("Cada aba carregada usa uns 400 a 650 MB de memória"), action: nil, keyEquivalent: "")
     nota.isEnabled = false
-    sub("Pré-carregar abas", "bolt.horizontal", itensPre + [.separator(), nota])
+    sub(tr("Pré-carregar abas"), "bolt.horizontal", itensPre + [.separator(), nota])
   }
   // coluna "A seguir" na página do vídeo: dá pra esconder e ficar só com o player e os comentários
   var semRecomendacoes: Bool { UserDefaults.standard.bool(forKey: "semRecomendacoes") }
@@ -454,6 +472,67 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     UserDefaults.standard.set(sem, forKey: "semRecomendacoes")
     Janela.porScript(conteudo, claro: claro)
     for v in paginas.values { v.evaluateJavaScript("window.telaRecomendacoes && window.telaRecomendacoes(\(!sem))") }
+  }
+  // ---------- idioma ----------
+  @objc func escolherIdioma(_ m: NSMenuItem) {
+    guard let escolha = m.representedObject as? String, escolha != escolhaDeIdioma else { return }
+    if escolha == "auto" {
+      UserDefaults.standard.removeObject(forKey: "idioma")
+      UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+    } else {
+      UserDefaults.standard.set(escolha, forKey: "idioma")
+      // os textos do próprio macOS (menu Janela, painel Sobre) seguem na próxima abertura do app
+      UserDefaults.standard.set([escolha == "pt" ? "pt-BR" : escolha], forKey: "AppleLanguages")
+    }
+    aplicarIdioma()
+  }
+  // O YouTube guarda o idioma da interface dele no cookie PREF (hl=...). Com um idioma escolhido na mão,
+  // o Brisa grava o mesmo ali, pra os botões e rótulos do YouTube e do YouTube Music seguirem o app.
+  // No Automático, tira o hl: o YouTube volta a seguir o idioma do Mac ou o da conta.
+  // O texto que as pessoas escrevem (descrição, comentários) continua como foi escrito.
+  func codigoDoYouTube() -> String? {
+    guard let escolhido = Idioma(rawValue: escolhaDeIdioma) else { return nil }
+    switch escolhido {
+    case .pt: return "pt"
+    case .en: return Locale.current.region?.identifier == "GB" ? "en-GB" : "en"
+    case .es: return Locale.current.region?.identifier == "ES" ? "es" : "es-419"
+    }
+  }
+  func avisarIdiomaAoYouTube(_ depois: @escaping () -> Void) {
+    let loja = WKWebsiteDataStore.default().httpCookieStore
+    loja.getAllCookies { [weak self] cookies in
+      guard let self = self else { return }
+      let atual = cookies.first { $0.name == "PREF" && $0.domain.hasSuffix("youtube.com") }
+      var partes = (atual?.value ?? "").split(separator: "&").map(String.init).filter { !$0.isEmpty && !$0.hasPrefix("hl=") }
+      if let hl = self.codigoDoYouTube() { partes.append("hl=" + hl) }
+      let valor = partes.joined(separator: "&")
+      if (atual?.value ?? "") == valor { DispatchQueue.main.async(execute: depois); return }
+      guard let novo = HTTPCookie(properties: [
+        .domain: ".youtube.com", .path: "/", .name: "PREF", .value: valor, .secure: "TRUE",
+        .expires: Date(timeIntervalSinceNow: 60 * 60 * 24 * 365 * 2),
+      ]) else { DispatchQueue.main.async(execute: depois); return }
+      loja.setCookie(novo) { DispatchQueue.main.async(execute: depois) }
+    }
+  }
+  func aplicarIdioma() {
+    Janela.porScript(conteudo, claro: claro)
+    let js = "window.telaIdioma && window.telaIdioma(\(textoDaPaginaJSON()))"
+    for v in paginas.values { v.evaluateJavaScript(js) }
+    montarAbas()
+    navegar.setToolTip(tr("Voltar"), forSegment: 0)
+    navegar.setToolTip(tr("Avançar"), forSegment: 1)
+    busca?.searchField.placeholderString = tr("Buscar no YouTube")
+    botaoCinema?.label = tr("Modo cinema")
+    botaoCinema?.toolTip = tr("Modo cinema: só o vídeo na janela (⌘⇧C)")
+    botaoTema?.label = tr("Tema")
+    botaoTema?.toolTip = tr("Alternar modo claro e escuro")
+    botaoConta?.label = tr("Conta")
+    (NSApp.delegate as? Delegado)?.montarMenu()
+    avisarIdiomaAoYouTube { [weak self] in
+      guard let self = self else { return }
+      // a aba Música só recarrega se estiver à vista, pra não cortar a música tocando por trás
+      for (c, v) in self.paginas where c != ABA_MUSICA || v === self.web { v.reload() }
+    }
   }
   @objc func escolherTema(_ m: NSMenuItem) { if (m.tag == 1) != claro { alternarTema() } }
 
@@ -633,8 +712,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     let abas = abasVisiveis
     secoes.segmentCount = abas.count
     for (i, s) in abas.enumerated() {
-      secoes.setLabel(s.nome, forSegment: i)
-      secoes.setToolTip(s.nome, forSegment: i)
+      secoes.setLabel(tr(s.nome), forSegment: i)
+      secoes.setToolTip(tr(s.nome), forSegment: i)
       secoes.setWidth(0, forSegment: i)
     }
     secoes.invalidateIntrinsicContentSize()
@@ -651,19 +730,19 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   }
   func itensDeAbas() -> [NSMenuItem] {
     SECOES.map { s in
-      let i = NSMenuItem(title: s.nome, action: #selector(alternarAba(_:)), keyEquivalent: "")
+      let i = NSMenuItem(title: tr(s.nome), action: #selector(alternarAba(_:)), keyEquivalent: "")
       i.target = self
       i.representedObject = s.caminho
       i.image = NSImage(systemSymbolName: s.simbolo, accessibilityDescription: nil)
       let fixa = s.caminho == "/feed/subscriptions"
       i.state = fixa || !abasOcultas.contains(s.caminho) ? .on : .off
-      if fixa { i.action = nil; i.toolTip = "Inscrições fica sempre na barra" }
+      if fixa { i.action = nil; i.toolTip = tr("Inscrições fica sempre na barra") }
       return i
     }
   }
   // o menu Visualizar > Abas na Barra é montado na hora de abrir, pra mostrar o estado atual
   func menuDeAbas() -> NSMenu {
-    let m = NSMenu(title: "Abas na Barra")
+    let m = NSMenu(title: tr("Abas na Barra"))
     m.identifier = NSUserInterfaceItemIdentifier("abas")
     m.delegate = self
     return m
@@ -824,12 +903,12 @@ final class Delegado: NSObject, NSApplicationDelegate {
   func montarMenu() {
     let barra = NSMenu()
     func menu(_ titulo: String, _ itens: [NSMenuItem]) {
-      let raiz = NSMenuItem(); let m = NSMenu(title: titulo)
+      let raiz = NSMenuItem(); let m = NSMenu(title: tr(titulo))
       itens.forEach { m.addItem($0) }
       raiz.submenu = m; barra.addItem(raiz)
     }
     func item(_ t: String, _ a: Selector?, _ k: String = "", _ mods: NSEvent.ModifierFlags = .command, alvo: AnyObject? = nil, tag: Int = 0) -> NSMenuItem {
-      let i = NSMenuItem(title: t, action: a, keyEquivalent: k)
+      let i = NSMenuItem(title: tr(t.trimmingCharacters(in: .whitespaces)), action: a, keyEquivalent: k)
       i.keyEquivalentModifierMask = mods; i.target = alvo; i.tag = tag
       return i
     }
@@ -856,7 +935,7 @@ final class Delegado: NSObject, NSApplicationDelegate {
     var ver: [NSMenuItem] = SECOES.enumerated().map { i, s in
       item(s.nome, #selector(Janela.irParaSecao(_:)), "\(i + 1)", tag: i)
     }
-    let abas = NSMenuItem(title: "Abas na Barra", action: nil, keyEquivalent: "")
+    let abas = NSMenuItem(title: tr("Abas na Barra"), action: nil, keyEquivalent: "")
     abas.submenu = janela.menuDeAbas()
     ver += [abas]
     ver += [.separator(), item("Modo Cinema", #selector(Janela.alternarCinema), "c", [.command, .shift]),
@@ -873,7 +952,7 @@ final class Delegado: NSObject, NSApplicationDelegate {
       item("Voltar", #selector(Janela.voltar), "["),
       item("Avançar", #selector(Janela.avancar), "]"),
     ])
-    let janelaMenu = NSMenu(title: "Janela")
+    let janelaMenu = NSMenu(title: tr("Janela"))
     janelaMenu.addItem(item("Minimizar", #selector(NSWindow.performMiniaturize(_:)), "m"))
     janelaMenu.addItem(item("Zoom", #selector(NSWindow.performZoom(_:))))
     let raizJanela = NSMenuItem(); raizJanela.submenu = janelaMenu; barra.addItem(raizJanela)

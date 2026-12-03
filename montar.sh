@@ -11,11 +11,12 @@ VERSAO=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$AQUI/In
 OBRA="$(mktemp -d)"
 APPB="$OBRA/$NOME.app"
 RES="$APPB/Contents/Resources"
-mkdir -p "$APPB/Contents/MacOS" "$RES/pt-BR.lproj"
+mkdir -p "$APPB/Contents/MacOS" "$RES/pt-BR.lproj" "$RES/en.lproj" "$RES/es.lproj"
 cp -R "$AQUI/fonte" "$AQUI/web" "$AQUI/icone.svg" "$AQUI/Info.plist" "$OBRA/"
 cp "$OBRA/web/estilo.css" "$OBRA/web/tela.js" "$RES/"
 cp "$OBRA/Info.plist" "$APPB/Contents/Info.plist"
-touch "$RES/pt-BR.lproj/InfoPlist.strings"
+# uma pasta por idioma: o macOS usa pra traduzir os textos dele (menu Janela, painel Sobre)
+touch "$RES/pt-BR.lproj/InfoPlist.strings" "$RES/en.lproj/InfoPlist.strings" "$RES/es.lproj/InfoPlist.strings"
 
 # ícone
 SET="$OBRA/icone.iconset"; mkdir -p "$SET"
