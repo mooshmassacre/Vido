@@ -1,8 +1,83 @@
-// BrisaAd — bloqueador de anúncios do YouTube (v2, estilo SmartTube)
-// Injetado no atDocumentStart. Técnico em camadas: intercepta XHR/fetch/beacon,
-// sobrescreve funções do player, detecta e pula anúncios em vídeo,
-// e limpa o DOM de forma eficiente.
+// BrisaAd — bloqueador de anúncios do YouTube (v3)
+// Injetado no atDocumentStart. Duas camadas:
+//   1) limpa os anúncios da resposta do player (não deixa o anúncio nem ser servido)
+//   2) se algum escapar, pula o vídeo do anúncio na hora
+// Intercepta XHR/fetch/beacon, sobrescreve funções do player e limpa o DOM.
 (() => {
+  // === 0. Limpar a resposta do player ANTES do YouTube usar ===
+  // O anúncio de vídeo vem descrito em adPlacements/playerAds/adSlots dentro de
+  // ytInitialPlayerResponse (carga inicial) e das respostas de /youtubei/v1/player
+  // (navegação SPA). Removendo esses campos o player já nasce sem anúncio — sem
+  // o flash de "anúncio apareceu e foi pulado".
+  if (!window.__brisaLimpo) {
+    window.__brisaLimpo = true;
+    const CAMPOS_AD = [
+      'adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams',
+      'adBreakParams', 'playerAdParams', 'adParams', 'adSignalsInfo',
+    ];
+    const limparAds = (raiz, nivel) => {
+      if (!raiz || typeof raiz !== 'object' || (nivel || 0) > 6) return raiz;
+      try {
+        for (let i = 0; i < CAMPOS_AD.length; i++) delete raiz[CAMPOS_AD[i]];
+        if (raiz.playerResponse) limparAds(raiz.playerResponse, (nivel || 0) + 1);
+        if (raiz.playerConfig) limparAds(raiz.playerConfig, (nivel || 0) + 1);
+      } catch (e) {}
+      return raiz;
+    };
+    // carga inicial: ytInitialPlayerResponse = {...}
+    let valorInicial;
+    try {
+      Object.defineProperty(window, 'ytInitialPlayerResponse', {
+        configurable: true,
+        get() { return valorInicial; },
+        set(v) { valorInicial = limparAds(v, 0); },
+      });
+    } catch (e) {}
+    // navegação SPA por fetch
+    const fetchOriginal = window.fetch;
+    if (fetchOriginal) {
+      window.fetch = function(...args) {
+        const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+        const p = fetchOriginal.apply(this, args);
+        if (url.indexOf('/youtubei/v1/player') === -1) return p;
+        return p.then((resp) => resp.clone().json().then((j) => {
+          limparAds(j, 0);
+          const h = new Headers(resp.headers);
+          h.delete('content-length');
+          return new Response(JSON.stringify(j), { status: resp.status, statusText: resp.statusText, headers: h });
+        }).catch(() => resp));
+      };
+    }
+    // navegação SPA por XHR
+    const XHR = window.XMLHttpRequest;
+    if (XHR) {
+      const abrirOriginal = XHR.prototype.open;
+      const enviarOriginal = XHR.prototype.send;
+      XHR.prototype.open = function(m, u) {
+        this.__brisaPlayer = String(u).indexOf('/youtubei/v1/player') !== -1;
+        return abrirOriginal.apply(this, arguments);
+      };
+      XHR.prototype.send = function() {
+        if (this.__brisaPlayer) {
+          this.addEventListener('load', function() {
+            try {
+              if (!this.responseType || this.responseType === 'text') {
+                const txt = JSON.stringify(limparAds(JSON.parse(this.responseText), 0));
+                Object.defineProperty(this, 'responseText', { value: txt, configurable: true });
+                Object.defineProperty(this, 'response', { value: txt, configurable: true });
+              } else if (this.responseType === 'json') {
+                const j = limparAds(this.response, 0);
+                Object.defineProperty(this, 'response', { value: j, configurable: true });
+                Object.defineProperty(this, 'responseText', { value: JSON.stringify(j), configurable: true });
+              }
+            } catch (e) {}
+          }, { once: true });
+        }
+        return enviarOriginal.apply(this, arguments);
+      };
+    }
+  }
+
   // o YouTube Music tem DOM próprio; o bloqueador (e o CSS) não deve mexer nele
   if (location.hostname === 'music.youtube.com') return;
   if (window.__brisaAd) return;
@@ -30,7 +105,10 @@
     'ytd-shorts-ad-renderer',
   ];
   // CSS compacto: uma regra por linha, sem propriedades extras
-  const AD_CSS = REGEX_ADS.map(s => s + '{display:none!important;visibility:hidden!important;opacity:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important}').join('\n');
+  const AD_CSS = REGEX_ADS.map(s => s + '{display:none!important;visibility:hidden!important;opacity:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important}').join('\n')
+    // reserva: se um anúncio escapar da limpeza da resposta, esconde o quadro dele
+    // até o pulo acontecer (evita o "flash" do anúncio)
+    + '\nhtml[brisa-anuncio] #movie_player video{opacity:0!important}';
   const estiloAd = document.createElement('style');
   estiloAd.id = 'brisa-ad-style';
   estiloAd.textContent = AD_CSS;
@@ -92,23 +170,42 @@
     if (player.__brisaSobrescrito) return;
     player.__brisaSobrescrito = true;
 
-    // === SmartTube: detectar e pular anúncios em vídeo ===
-    // Monitora o estado do player a cada 500ms
+    // === Pular anúncios em vídeo (estilo SmartTube) ===
+    // O YouTube marca o player com .ad-showing e mostra o módulo .ytp-ad-module
+    // enquanto o anúncio está no ar. O clique sintético no botão "Pular" não
+    // funciona no WKWebView (isTrusted = false), então pulamos o próprio vídeo:
+    // levar o currentTime ao fim termina o anúncio na hora. O bloco de anúncios
+    // emenda o próximo, e o laço repete até chegar ao vídeo de verdade.
+    const visivel = (sel) => {
+      const e = document.querySelector(sel);
+      return !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+    };
     setInterval(() => {
       try {
-        // O YouTube marca o player com .ad-showing enquanto o anúncio está no ar
-        const emAnuncio = document.querySelector('.ad-showing, .ytp-ad-player-overlay');
-        if (!emAnuncio) return;
-
-        // Botão "Pular anúncio" já disponível: clicar
-        const botaoSkip = document.querySelector('.ytp-skip-ad-button, #skip-ad-button, .ytp-ad-skip-button');
-        if (botaoSkip) { botaoSkip.click(); return; }
-
-        // Sem botão: avançar o anúncio pelo próprio player
-        const tempo = player.getCurrentTime ? player.getCurrentTime() : 0;
-        if (tempo > 0.5) player.seekTo(tempo + 1, true);
+        if (!player.classList.contains('ad-showing')) {
+          document.documentElement.removeAttribute('brisa-anuncio');
+          return;
+        }
+        // .ytp-ad-module só aparece durante anúncio; depois do bloco some.
+        // É a trava que impede pular o vídeo principal quando a classe
+        // ad-showing fica grudada por alguns segundos.
+        const anuncioNaTela = visivel('.ytp-ad-module') || visivel('.ytp-ad-player-overlay') || visivel('.ytp-skip-ad-button');
+        if (!anuncioNaTela) {
+          document.documentElement.removeAttribute('brisa-anuncio');
+          return;
+        }
+        // esconde o quadro do anúncio enquanto ele é pulado
+        document.documentElement.setAttribute('brisa-anuncio', '');
+        // click ainda ajuda em anúncios de sobreposição; o pulo real é o seek
+        const botaoSkip = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button, #skip-ad-button');
+        if (botaoSkip) { try { botaoSkip.click(); } catch (e) {} }
+        const v = player.querySelector('video');
+        if (!v || !isFinite(v.duration) || v.duration <= 0 || v.duration > 180) return;
+        if (v.currentTime < v.duration - 0.2) {
+          v.currentTime = Math.max(0, v.duration - 0.15);
+        }
       } catch (e) {}
-    }, 500);
+    }, 250);
 
     // === Auto-click "Skip Ad" button ===
     // O YouTube mostra um botão "Pular anúncio" após ~5s de pre-roll

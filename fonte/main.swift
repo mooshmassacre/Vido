@@ -129,6 +129,37 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     if !adblock.isEmpty {
       uc.addUserScript(WKUserScript(source: adblock, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
+    // Diagnóstico opcional (defaults write app.brisa.mac diagnostico -bool true):
+    // registra o layout da página a cada segundo em /tmp/brisa-diag.jsonl. Serve pra
+    // achar bugs de posicionamento sem precisar de acesso à tela.
+    if UserDefaults.standard.bool(forKey: "diagnostico") {
+      let diag = """
+      (function(){
+        function medir(){ try {
+          var c = document.querySelector('#full-bleed-container'), r = c && c.getBoundingClientRect();
+          var f = document.querySelector('ytd-watch-flexy');
+          var pl = document.getElementById('movie_player'), vd = pl && pl.querySelector('video');
+          var am = document.querySelector('.ytp-ad-module');
+          var vr = vd && vd.getBoundingClientRect(), pr = pl && pl.getBoundingClientRect();
+          var caixa = function(q){ return q ? {x:Math.round(q.x), y:Math.round(q.y), w:Math.round(q.width), h:Math.round(q.height)} : null; };
+          window.webkit.messageHandlers.tela.postMessage({acao:'diag',
+            topo:getComputedStyle(document.documentElement).getPropertyValue('--tela-topo').trim(),
+            attrs:document.documentElement.getAttributeNames().filter(function(a){return a.indexOf('tela')===0}).join(','),
+            scrollY:Math.round(scrollY), vh:innerHeight, dpr:devicePixelRatio,
+            y:r?Math.round(r.y):null, h:r?Math.round(r.height):null, w:r?Math.round(r.width):null,
+            flexy:f?f.className:'', full:!!document.querySelector('ytd-watch-flexy[fullscreen]'),
+            ad:pl?pl.classList.contains('ad-showing'):null,
+            adMod:!!(am && (am.offsetWidth || am.offsetHeight)),
+            ct:vd?Math.round(vd.currentTime*10)/10:null,
+            dur:vd&&isFinite(vd.duration)?Math.round(vd.duration*10)/10:null,
+            video:caixa(vr), player:caixa(pr), innerH:innerHeight,
+            url:location.pathname});
+        }catch(e){} }
+        setInterval(medir, 1000); setTimeout(medir, 300);
+      })();
+      """
+      uc.addUserScript(WKUserScript(source: diag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
     // 2) Forçar tema + regras da tela (no YouTube Music o estilo do Brisa não entra)
     let fonte = "if (/(^|\\.)youtube\\.com$/.test(location.hostname) && location.hostname !== 'music.youtube.com') {\nconst TELA_CLARO = \(claro);\nconst TELA_SEM_REC = \(semRec);\nconst TELA_TEXTOS = \(textoDaPaginaJSON());\nconst TELA_CSS = \(textoJS(recurso("estilo", "css")));\n\(recurso("tela", "js"))\n}"
     uc.addUserScript(WKUserScript(source: fonte, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -637,7 +668,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       self.cinema = true
       w.toolbar?.isVisible = false
       self.posicionarAlca()
-      self.avisarAlturaDaBarra()
+      self.avisarAlturaDaBarra(forcar: true)
+      self.reavisarLayout()
       w.makeFirstResponder(self.web)
     }
   }
@@ -647,12 +679,12 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     posicionarAlca()
     botoesDaJanela(ver: true)
     web.evaluateJavaScript("window.telaCinema && window.telaCinema(false)")
-    avisarAlturaDaBarra()
+    avisarAlturaDaBarra(forcar: true)
+    reavisarLayout()
   }
   func posicionarAlca() {
     guard let w = window, let v = w.contentView else { return }
-    let barra = max(0, w.frame.height - w.contentLayoutRect.height)
-    let altura = cinema ? 38 : max(38, barra)
+    let altura = cinema ? 38 : max(38, alturaDaBarra())
     alca.frame = NSRect(x: 0, y: v.bounds.height - altura, width: v.bounds.width, height: altura)
     alca.autoresizingMask = [.width, .minYMargin]
     ajustarMolduraDaMusica()
@@ -671,6 +703,31 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     case "sairCinema": if cinema { sairCinema() }
     case "telaCheia": window?.toggleFullScreen(nil)
     case "controles": if cinema { botoesDaJanela(ver: (d["ver"] as? Bool) ?? true) }
+    case "diag":
+      guard UserDefaults.standard.bool(forKey: "diagnostico") else { break }
+      let caminho = URL(fileURLWithPath: "/tmp/brisa-diag.jsonl")
+      if let attrs = try? FileManager.default.attributesOfItem(atPath: caminho.path),
+         let tam = attrs[.size] as? Int, tam > 2_000_000 {
+        try? FileManager.default.removeItem(at: caminho)
+      }
+      var linha = d
+      if let w = window {
+        linha["nat"] = [
+          "web": NSStringFromRect(web.frame),
+          "fundo": NSStringFromRect(fundo.bounds),
+          "janela": NSStringFromRect(w.frame),
+          "conteudo": NSStringFromRect(w.contentLayoutRect),
+          "barra": w.toolbar?.isVisible == true,
+          "cinema": cinema,
+          "zoom": web.pageZoom,
+        ] as [String: Any]
+      }
+      guard let dados = try? JSONSerialization.data(withJSONObject: linha) else { break }
+      if let f = FileHandle(forWritingAtPath: caminho.path) {
+        f.seekToEndOfFile(); f.write(dados); f.write(Data("\n".utf8)); f.closeFile()
+      } else {
+        try? dados.write(to: caminho)
+      }
     default: break
     }
   }
@@ -826,11 +883,40 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
 
   // ---------- altura da barra pro CSS ----------
   var ultimoAviso = ""
+  // Altura real da barra nativa (título + toolbar), em pontos da página (desfaz o zoom).
+  // Durante as transições de tela cheia/barra o contentLayoutRect pode vir zerado ou
+  // atrasado; sem limite a conta devolvia a janela inteira e o --tela-topo gigante
+  // empurrava o player pra fora da vista (sobrava um vazio enorme no topo depois do Esc).
+  func alturaDaBarra() -> CGFloat {
+    guard let w = window else { return 52 }
+    let bruta = max(0, w.frame.height - w.contentLayoutRect.height) / max(0.3, web.pageZoom)
+    return min(80, bruta)
+  }
+  // recoloca as páginas do tamanho exato da área de conteúdo (a de música fica
+  // abaixo da barra). Depois de sair da tela cheia o WKWebView pode ficar com o
+  // frame antigo e sobrar um vazio em cima do vídeo.
+  func reenquadrarPaginas() {
+    for v in paginas.values where !paginaDaMusica(v) {
+      if v.frame != fundo.bounds { v.frame = fundo.bounds }
+      v.autoresizingMask = [.width, .height]
+    }
+    ajustarMolduraDaMusica()
+  }
+  // reavisa depois que a janela termina de se ajeitar (fullscreen/cinema mexem no toolbar)
+  func reavisarLayout() {
+    for atraso in [0.15, 0.6] {
+      DispatchQueue.main.asyncAfter(deadline: .now() + atraso) { [weak self] in
+        guard let self = self else { return }
+        self.avisarAlturaDaBarra(forcar: true)
+        self.posicionarAlca()
+        self.reenquadrarPaginas()
+      }
+    }
+  }
   // forcar: página nova (não tem o estilo ainda). Sem forçar, só manda se o valor mudou:
   // redimensionar a janela chama isso a cada pixel e cada chamada atravessa pro processo da página
   func avisarAlturaDaBarra(forcar: Bool = false, em so: WKWebView? = nil) {
-    guard let w = window else { return }
-    let altura = max(0, w.frame.height - w.contentLayoutRect.height) / max(0.3, web.pageZoom)
+    let altura = alturaDaBarra()
     // colunas da grade pela largura: cartão de pelo menos 380 px, 40 px de vão, 56 px de margem de cada lado,
     // de 1 a 6 colunas. Com zoom, a conta é em px da página.
     let largura = web.bounds.width / max(0.3, web.pageZoom)
@@ -856,8 +942,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     RunLoop.main.add(t, forMode: .common)
     relogioResize = t
   }
-  func windowDidEnterFullScreen(_ n: Notification) { avisarAlturaDaBarra(); posicionarAlca() }
-  func windowDidExitFullScreen(_ n: Notification) { avisarAlturaDaBarra(); posicionarAlca() }
+  func windowDidEnterFullScreen(_ n: Notification) { avisarAlturaDaBarra(forcar: true); posicionarAlca(); reenquadrarPaginas(); reavisarLayout() }
+  func windowDidExitFullScreen(_ n: Notification) { avisarAlturaDaBarra(forcar: true); posicionarAlca(); reenquadrarPaginas(); reavisarLayout() }
 
   // ---------- navegação ----------
   func webView(_ w: WKWebView, didCommit n: WKNavigation!) { avisarAlturaDaBarra(forcar: true, em: w) }
