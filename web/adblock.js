@@ -180,40 +180,53 @@
       const e = document.querySelector(sel);
       return !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
     };
+    // estado do pulo: o vídeo é o mesmo <video> do conteúdo, então o que mexermos
+    // (mudo, velocidade) precisa ser devolvido quando o anúncio acabar
+    let emAnuncio = false, mudoAntes = false, inicioAnuncio = 0;
+    let ultimoCliqueNativo = 0;
+    const terminarAnuncio = (v) => {
+      document.documentElement.removeAttribute('brisa-anuncio');
+      if (!emAnuncio) return;
+      emAnuncio = false;
+      if (v) { try { v.playbackRate = 1; v.muted = mudoAntes; } catch (e) {} }
+    };
     setInterval(() => {
       try {
-        if (!player.classList.contains('ad-showing')) {
-          document.documentElement.removeAttribute('brisa-anuncio');
-          return;
-        }
+        const v = player.querySelector('video');
+        if (!player.classList.contains('ad-showing')) { terminarAnuncio(v); return; }
         // .ytp-ad-module só aparece durante anúncio; depois do bloco some.
         // É a trava que impede pular o vídeo principal quando a classe
         // ad-showing fica grudada por alguns segundos.
         const anuncioNaTela = visivel('.ytp-ad-module') || visivel('.ytp-ad-player-overlay') || visivel('.ytp-skip-ad-button');
-        if (!anuncioNaTela) {
-          document.documentElement.removeAttribute('brisa-anuncio');
-          return;
-        }
-        // esconde o quadro do anúncio enquanto ele é pulado
-        document.documentElement.setAttribute('brisa-anuncio', '');
+        if (!anuncioNaTela) { terminarAnuncio(v); return; }
+        if (!emAnuncio) { emAnuncio = true; inicioAnuncio = Date.now(); mudoAntes = v ? v.muted : false; }
+        // anúncio que não sai em 20 s: desiste de esconder, pra nunca ficar tela preta
+        if (Date.now() - inicioAnuncio > 20000) document.documentElement.removeAttribute('brisa-anuncio');
+        else document.documentElement.setAttribute('brisa-anuncio', '');
         // click ainda ajuda em anúncios de sobreposição; o pulo real é o seek
         const botaoSkip = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button, #skip-ad-button');
-        if (botaoSkip) { try { botaoSkip.click(); } catch (e) {} }
-        const v = player.querySelector('video');
-        if (!v || !isFinite(v.duration) || v.duration <= 0 || v.duration > 180) return;
-        if (v.currentTime < v.duration - 0.2) {
+        if (botaoSkip) {
+          try { botaoSkip.click(); } catch (e) {}
+          // o clique de script é ignorado (isTrusted = false): pede ao app um clique nativo
+          // no centro do botão, no máximo uma vez por segundo
+          const r = botaoSkip.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0 && Date.now() - ultimoCliqueNativo > 1000) {
+            ultimoCliqueNativo = Date.now();
+            try { window.webkit.messageHandlers.tela.postMessage({ acao: 'clicar', x: r.left + r.width / 2, y: r.top + r.height / 2 }); } catch (e) {}
+          }
+        }
+        if (!v) return;
+        // sem som de anúncio, e acelerado caso o seek não funcione (anúncio longo, sem duração)
+        v.muted = true;
+        if (v.playbackRate < 16) { try { v.playbackRate = 16; } catch (e) {} }
+        if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) {
           v.currentTime = Math.max(0, v.duration - 0.15);
         }
       } catch (e) {}
     }, 250);
 
-    // === Auto-click "Skip Ad" button ===
-    // O YouTube mostra um botão "Pular anúncio" após ~5s de pre-roll
-    const olheiroSkip = new MutationObserver(() => {
-      const botaoSkip = document.querySelector('.ytp-skip-ad-button, #skip-ad-button, .ytp-ad-skip-button');
-      if (botaoSkip) botaoSkip.click();
-    });
-    olheiroSkip.observe(document.documentElement, { childList: true, subtree: true });
+    // (o botão Pular já é clicado pelo laço acima; um MutationObserver no documento
+    //  inteiro rodava a cada mudança da página e pesava no carregamento)
 
     // === Sobrescrever funções de ad do player ===
     try {
@@ -234,12 +247,12 @@
   // === 6. Limpar DOM: remover elementos de ad que escaparam ===
   // Mais eficiente: apenas o necessary nodes, não todo o documento
   let olheiroDOM = null;
+  // um seletor só: uma varredura do documento em vez de uma por item da lista
+  const SELETOR_ADS = REGEX_ADS.join(',');
   function limparDOM() {
-    for (let i = 0; i < REGEX_ADS.length; i++) {
-      const els = document.querySelectorAll(REGEX_ADS[i]);
-      for (let j = 0; j < els.length; j++) {
-        try { els[j].remove(); } catch (e) { els[j].style.display = 'none'; }
-      }
+    const els = document.querySelectorAll(SELETOR_ADS);
+    for (let j = 0; j < els.length; j++) {
+      try { els[j].remove(); } catch (e) { els[j].style.display = 'none'; }
     }
   }
   // Executar uma vez na carga
@@ -251,7 +264,8 @@
   olheiroDOM = new MutationObserver(() => {
     if (limpezaAgendada) return;
     limpezaAgendada = true;
-    setTimeout(() => { limpezaAgendada = false; limparDOM(); }, 400);
+    const rodar = () => { limpezaAgendada = false; limparDOM(); };
+    setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(rodar, { timeout: 1500 }) : rodar()), 1000);
   });
   olheiroDOM.observe(document.documentElement, { childList: true, subtree: true });
 

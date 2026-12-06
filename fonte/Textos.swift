@@ -117,21 +117,21 @@ func textosDaPagina() -> [String: String] {
   switch idiomaAtual {
   case .pt: return [
     "aSeguir": "A seguir",
-    "sair": "Sair do modo cinema (Esc)",
+    "sair": "Sair do modo cinema (⌘⇧C)",
     "voltar": "Voltar 10 segundos (←)",
     "tocar": "Tocar ou pausar (espaço)",
     "avancar": "Avançar 10 segundos (→)",
   ]
   case .en: return [
     "aSeguir": "Up next",
-    "sair": "Exit cinema mode (Esc)",
+    "sair": "Exit cinema mode (⌘⇧C)",
     "voltar": "Back 10 seconds (←)",
     "tocar": "Play or pause (space)",
     "avancar": "Forward 10 seconds (→)",
   ]
   case .es: return [
     "aSeguir": "A continuación",
-    "sair": "Salir del modo cine (Esc)",
+    "sair": "Salir del modo cine (⌘⇧C)",
     "voltar": "Atrás 10 segundos (←)",
     "tocar": "Reproducir o pausar (espacio)",
     "avancar": "Adelante 10 segundos (→)",

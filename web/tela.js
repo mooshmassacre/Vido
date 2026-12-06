@@ -94,10 +94,27 @@
   function teatro() {
     const flexy = document.querySelector('ytd-watch-flexy:not([hidden])');
     if (!flexy || location.pathname !== '/watch') return true;
-    if (flexy.hasAttribute('theater') || flexy.hasAttribute('fullscreen')) return true;
+    const cheia = document.fullscreenElement || document.webkitFullscreenElement;
+    // o player tem que estar dentro da área de cima; o atributo sozinho às vezes fica velho
+    const emCima = !!flexy.querySelector('#full-bleed-container #movie_player');
+    if (cheia || (flexy.hasAttribute('theater') && emCima)) return true;
     const b = document.querySelector('.ytp-size-button');
     if (b) { b.click(); return flexy.hasAttribute('theater'); }
     return false;
+  }
+  // o YouTube desliga o teatro sozinho (Esc, sair da tela cheia, live com chat):
+  // vigia o ytd-watch-flexy e religa, senão o player desce e sobra um vazio em cima
+  let vigiado = null, religando = null;
+  function vigiarTeatro() {
+    const flexy = document.querySelector('ytd-watch-flexy');
+    if (!flexy || flexy === vigiado) return;
+    vigiado = flexy;
+    new MutationObserver(() => {
+      if (location.pathname !== '/watch' || flexy.hasAttribute('theater')) return;
+      if (document.fullscreenElement || document.webkitFullscreenElement) return;
+      clearTimeout(religando);
+      religando = setTimeout(() => { let n = 0; const t = () => { if (!teatro() && n++ < 8) setTimeout(t, 250); }; t(); }, 0);
+    }).observe(flexy, { attributes: true, attributeFilter: ['theater', 'fullscreen'] });
   }
 
   // capas em alta: no Assistir mais tarde o YouTube manda a capa pequena (feita pra lista estreita)
@@ -247,7 +264,7 @@
   function pular(seg) { const p = player(); if (!p || !p.getCurrentTime) return; p.seekTo(Math.max(0, p.getCurrentTime() + seg), true); atualizarPainel(); mostrarControles(); }
   function montarPainel() {
     if (painel) return painel;
-    const bSair = el('button', 'tc-sair', [icone('sair')], textos.sair || 'Sair do modo cinema (Esc)');
+    const bSair = el('button', 'tc-sair', [icone('sair')], textos.sair || 'Sair do modo cinema (⌘⇧C)');
     const bVolta = el('button', 'tc-pulo', [icone('voltar')], textos.voltar || 'Voltar 10 segundos (←)'); bVolta.dataset.seg = '-10';
     const bPlay = el('button', 'tc-play', [], textos.tocar || 'Tocar ou pausar (espaço)');
     const bAvanca = el('button', 'tc-pulo', [icone('avancar')], textos.avancar || 'Avançar 10 segundos (→)'); bAvanca.dataset.seg = '10';
@@ -313,11 +330,21 @@
     if (k === ' ' || k === 'k' || k === 'K') alternarPlay();
     else if (k === 'ArrowLeft' || k === 'j' || k === 'J') pular(-10);
     else if (k === 'ArrowRight' || k === 'l' || k === 'L') pular(10);
-    else if (k === 'Escape') avisar({ acao: 'sairCinema' });
+    // Esc nunca sai do cinema: no máximo tira a janela da tela cheia (o Swift decide)
+    else if (k === 'Escape') avisar({ acao: 'escCinema' });
     else usou = false;
     if (usou) { e.preventDefault(); e.stopImmediatePropagation(); }
   }
   window.addEventListener('keydown', teclasCinema, true);
+  // fora da tela cheia, o Esc do YouTube só serve pra desligar o teatro (e o player pisca até voltar):
+  // na página do vídeo ele não chega ao YouTube. Dentro da tela cheia quem trata o Esc é o próprio WebKit.
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || cinema || location.pathname !== '/watch') return;
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+    const alvo = e.target;
+    if (alvo && (alvo.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName))) return;
+    e.stopImmediatePropagation();
+  }, true);
   window.telaMostrarControles = mostrarControles;
   window.telaCinema = (ligar) => {
     ligar = !!ligar && location.pathname === '/watch';
@@ -428,9 +455,79 @@
   function arrumar() {
     porEstilo();
     let n = 0;
-    const tentar = () => { if (!teatro() && n++ < 20) setTimeout(tentar, 250); };
+    const tentar = () => { vigiarTeatro(); if (!teatro() && n++ < 20) setTimeout(tentar, 250); };
     tentar();
   }
+  // ao sair da tela cheia do player, confere de novo se o teatro continua
+  const aoSairDaTelaCheia = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setTimeout(arrumar, 150); };
+  document.addEventListener('fullscreenchange', aoSairDaTelaCheia);
+  document.addEventListener('webkitfullscreenchange', aoSairDaTelaCheia);
+  // ---------- qualidade: a mais alta, se a conexão aguentar (100 Mbps ou mais) ----------
+  // O WebKit não tem navigator.connection; a velocidade é medida pelos próprios pedaços de vídeo
+  // que o YouTube baixa (googlevideo.com), pela Resource Timing. Pedaço pequeno não serve
+  // (o tempo é quase só latência), por isso só conta acima de 300 KB.
+  const LIMITE_MBPS = 100;
+  // fonte principal: a velocidade que o próprio player mede ("Connection Speed" das Estatísticas para nerds)
+  function mbpsDoPlayer() {
+    const p = document.getElementById('movie_player');
+    try {
+      const st = p && p.getStatsForNerds && p.getStatsForNerds();
+      const kbps = st && parseFloat(String(st.bandwidth_kbps || '').replace(/[^\d.]/g, ''));
+      return kbps > 0 ? kbps / 1000 : null;
+    } catch (e) { return null; }
+  }
+  function medirMbps() {
+    const doPlayer = mbpsDoPlayer();
+    if (doPlayer) { try { sessionStorage.setItem('brisa-mbps', String(Math.round(doPlayer))); } catch (e) {} return doPlayer; }
+    const amostras = performance.getEntriesByType('resource')
+      .filter((r) => r.name.indexOf('googlevideo.com/videoplayback') !== -1 && r.transferSize > 300000 && r.responseEnd > r.responseStart)
+      .slice(-12)
+      .map((r) => (r.transferSize * 8) / ((r.responseEnd - r.requestStart) / 1000) / 1e6);
+    if (amostras.length < 3) return null;
+    amostras.sort((x, y) => x - y);
+    // percentil 75: o começo da conexão (TCP ainda acelerando) puxa a média pra baixo
+    const mbps = amostras[Math.floor(amostras.length * 0.75)];
+    try { sessionStorage.setItem('brisa-mbps', String(Math.round(mbps))); } catch (e) {}
+    return mbps;
+  }
+  function ultimaMedida() { try { const v = +sessionStorage.getItem('brisa-mbps'); return v > 0 ? v : null; } catch (e) { return null; } }
+  performance.setResourceTimingBufferSize && performance.setResourceTimingBufferSize(1000);
+
+  function qualidadeMaxima() {
+    const p = document.getElementById('movie_player');
+    if (!p || typeof p.getAvailableQualityLevels !== 'function') return false;
+    const niveis = (p.getAvailableQualityLevels() || []).filter((q) => q && q !== 'auto');
+    if (!niveis.length) return false;
+    const melhor = niveis[0];
+    try {
+      if (p.getPlaybackQuality && p.getPlaybackQuality() === melhor) return true;
+      if (p.setPlaybackQualityRange) p.setPlaybackQualityRange(melhor, melhor);
+      if (p.setPlaybackQuality) p.setPlaybackQuality(melhor);
+    } catch (e) {}
+    return true;
+  }
+  // conexão lenta: devolve pro automático do YouTube (destrava se tinha travado antes)
+  function qualidadeAutomatica() {
+    const p = document.getElementById('movie_player');
+    try { if (p && p.setPlaybackQualityRange) p.setPlaybackQualityRange('auto', 'auto'); } catch (e) {}
+  }
+  let relogioQualidade = null;
+  function garantirQualidade() {
+    if (location.pathname !== '/watch') return;
+    clearTimeout(relogioQualidade);
+    let n = 0;
+    const t = () => {
+      // medida nova (vídeo atual) ou a última da sessão; sem nenhuma, espera o vídeo baixar uns pedaços
+      const mbps = medirMbps() || ultimaMedida();
+      if (mbps == null) { if (n++ < 40) relogioQualidade = setTimeout(t, 500); return; }
+      if (mbps < LIMITE_MBPS) { qualidadeAutomatica(); return; }
+      if (!qualidadeMaxima() && n++ < 40) relogioQualidade = setTimeout(t, 300);
+    };
+    t();
+  }
+  // a cada vídeo novo (inclusive o próximo da fila, que não muda de página) e depois de anúncio
+  document.addEventListener('loadeddata', (e) => { if (e.target && e.target.closest && e.target.closest('#movie_player')) garantirQualidade(); }, true);
+  window.addEventListener('yt-navigate-finish', garantirQualidade);
   window.addEventListener('yt-navigate-finish', arrumar);
   document.addEventListener('DOMContentLoaded', arrumar);
 })();

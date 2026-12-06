@@ -184,6 +184,13 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     // dados separados por sessão: persistem cookies e cache entre aberturas
     cfg.websiteDataStore = WKWebsiteDataStore.default()
     cfg.preferences.isElementFullscreenEnabled = true
+    // PiP vem desligado no WKWebView do macOS. A preferência é interna (SPI): só liga se o
+    // método existir nesta versão do sistema, pra nunca cair no NSUnknownKeyException de antes.
+    for (sel, chave) in [("_setAllowsPictureInPictureMediaPlayback:", "allowsPictureInPictureMediaPlayback"),
+                         ("_setPictureInPictureAPIEnabled:", "pictureInPictureAPIEnabled")]
+    where cfg.preferences.responds(to: Selector(sel)) {
+      cfg.preferences.setValue(true, forKey: chave)
+    }
     cfg.mediaTypesRequiringUserActionForPlayback = []
     cfg.allowsAirPlayForMediaPlayback = true
     let v = WKWebView(frame: .zero, configuration: cfg)
@@ -227,7 +234,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     barra.delegate = self
     barra.displayMode = .iconOnly
     barra.allowsUserCustomization = false
-    barra.centeredItemIdentifiers = [.secoes]
+    // sem centralizar na janela: os dois espaços flexíveis põem o Menu no meio do vão entre os vizinhos
     w.toolbar = barra
 
     ponte.dono = self
@@ -396,14 +403,9 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       let item = NSToolbarItem(itemIdentifier: id)
       item.label = "PIP"
       item.toolTip = "Picture-in-Picture: vídeo flutuante (⌘P)"
-      // NSImage com overlay: rectangle com play dentro
-      let size = NSSize(width: 20, height: 20)
-      let img = NSImage(size: size, flipped: false) { ret in
-        NSBezierPath(roundedRect: NSRect(x: 2, y: 5, width: 16, height: 12), xRadius: 3, yRadius: 3).stroke()
-        NSBezierPath(roundedRect: NSRect(x: 2, y: 5, width: 16, height: 12), xRadius: 3, yRadius: 3).fill()
-        NSBezierPath(rect: NSRect(x: 7, y: 8, width: 8, height: 5)).fill()
-        return true
-      }
+      // símbolo de PiP do próprio macOS (o mesmo do Safari/QuickTime)
+      let img = NSImage(systemSymbolName: "pip.enter", accessibilityDescription: "Picture-in-Picture")
+        ?? NSImage(systemSymbolName: "pip", accessibilityDescription: "Picture-in-Picture") ?? NSImage()
       img.isTemplate = true
       item.image = img
       item.target = self
@@ -651,9 +653,44 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   // ---------- Picture-in-Picture: vídeo flutuante sobre as janelas ----------
   @objc func alternarPIP() {
     guard web.url?.path == "/watch" else { return }
+    // evaluateJavaScript do WKWebView conta como gesto do usuário, então o WebKit aceita o pedido.
+    // Prefere a API de apresentação do próprio WebKit (a padrão às vezes vem desligada no WKWebView)
+    // e alterna: se já está flutuando, volta pra janela.
     web.evaluateJavaScript("""
-      (function(){var v=document.querySelector('video.html5-main-video');if(!v)return false;if(typeof v.requestPictureInPicture==='function'){v.requestPictureInPicture();return true;}return false;})()
-    """)
+      (function(){
+        var v=document.querySelector('#movie_player video.html5-main-video')||document.querySelector('video');
+        if(!v)return 'sem-video';
+        v.removeAttribute('disablepictureinpicture'); v.disablePictureInPicture=false;
+        if(typeof v.webkitSetPresentationMode==='function'){
+          var pip=v.webkitPresentationMode==='picture-in-picture';
+          v.webkitSetPresentationMode(pip?'inline':'picture-in-picture');
+          return pip?'saiu':'entrou';
+        }
+        if(document.pictureInPictureElement){document.exitPictureInPicture();return 'saiu';}
+        if(typeof v.requestPictureInPicture==='function'){v.requestPictureInPicture().catch(function(e){console.log('pip',e)});return 'entrou';}
+        return 'sem-api';
+      })()
+    """) { r, e in
+      let linha = "\(Date()) PIP: \(r ?? "nil") \(e.map { "\($0)" } ?? "")\n"
+      if let h = FileHandle(forWritingAtPath: "/tmp/brisa-pip.log") { h.seekToEndOfFile(); h.write(linha.data(using: .utf8)!); h.closeFile() }
+      else { try? linha.write(toFile: "/tmp/brisa-pip.log", atomically: true, encoding: .utf8) }
+    }
+  }
+
+  // x/y em px CSS da página (viewport). Converte pro sistema da janela e manda mouseDown/mouseUp.
+  func cliqueNativo(x: Double, y: Double) {
+    guard let w = window, web.window === w else { return }
+    let z = web.pageZoom
+    let yView = web.isFlipped ? y * z : web.bounds.height - y * z
+    let pontoNaView = NSPoint(x: x * z, y: yView)
+    guard web.bounds.contains(pontoNaView) else { return }
+    let p = web.convert(pontoNaView, to: nil)
+    for tipo in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      if let ev = NSEvent.mouseEvent(with: tipo, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                     windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: tipo == .leftMouseDown ? 1 : 0) {
+        w.sendEvent(ev)
+      }
+    }
   }
 
   // ---------- modo cinema: só o vídeo na janela ----------
@@ -701,7 +738,12 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     guard let d = corpo as? [String: Any], let acao = d["acao"] as? String else { return }
     switch acao {
     case "sairCinema": if cinema { sairCinema() }
+    // Esc no cinema: sai só da tela cheia (se estiver), o cinema continua
+    case "escCinema": if let w = window, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
     case "telaCheia": window?.toggleFullScreen(nil)
+    // clique nativo (isTrusted) pedido pela página: o botão Pular do anúncio ignora clique de script
+    case "clicar":
+      if let x = d["x"] as? Double, let y = d["y"] as? Double { cliqueNativo(x: x, y: y) }
     case "controles": if cinema { botoesDaJanela(ver: (d["ver"] as? Bool) ?? true) }
     case "diag":
       guard UserDefaults.standard.bool(forKey: "diagnostico") else { break }
@@ -772,7 +814,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     botaoPIP?.isEnabled = u.path == "/watch"
     botaoCinema?.isEnabled = u.path == "/watch"
     if cinema && u.path != "/watch" { sairCinema() }
-    secoes.selectedSegment = abasVisiveis.firstIndex(where: { $0.caminho == abaAtual }) ?? -1
+    secoes.selectedSegment = secoesAbertas ? (abasVisiveis.firstIndex(where: { $0.caminho == abaAtual }) ?? -1) : 0
   }
 
   // ---------- ações ----------
@@ -781,9 +823,13 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   @objc func avancar() { web.goForward() }
   @objc func recarregar() { web.reload() }
   @objc func clicouSecao(_ s: NSSegmentedControl) {
+    // recolhida: o clique só abre a lista
+    guard secoesAbertas else { abrirSecoes(true); return }
     let abas = abasVisiveis
     guard abas.indices.contains(s.selectedSegment) else { return }
-    navegarAba(abas[s.selectedSegment].caminho)
+    let caminho = abas[s.selectedSegment].caminho
+    navegarAba(caminho)
+    abrirSecoes(false)
   }
   // menu Visualizar: o número segue a lista completa (⌘1 Inscrições, ⌘2 Assistir mais tarde...)
   @objc func irParaSecao(_ m: NSMenuItem) {
@@ -821,17 +867,103 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   // ---------- abas na barra: Inscrições sempre; as outras dá pra esconder (fica salvo) ----------
   var abasOcultas: [String] { UserDefaults.standard.stringArray(forKey: "abasOcultas") ?? [] }
   var abasVisiveis: [Secao] { SECOES.filter { $0.caminho == "/feed/subscriptions" || !abasOcultas.contains($0.caminho) } }
+  // barra retrátil: recolhida mostra só "Menu"; um clique abre todas
+  // na mesma posição, escolher uma seção (ou ficar 6 s sem usar) recolhe de novo
+  var secoesAbertas = false
+  var relogioSecoes: Timer?
   func montarAbas() {
-    let abas = abasVisiveis
-    secoes.segmentCount = abas.count
-    for (i, s) in abas.enumerated() {
-      secoes.setLabel(tr(s.nome), forSegment: i)
-      secoes.setToolTip(tr(s.nome), forSegment: i)
-      secoes.setWidth(0, forSegment: i)
+    if secoesAbertas {
+      let abas = abasVisiveis
+      secoes.segmentCount = abas.count
+      for (i, s) in abas.enumerated() {
+        secoes.setLabel(tr(s.nome), forSegment: i)
+        secoes.setImage(nil, forSegment: i)
+        secoes.setToolTip(tr(s.nome), forSegment: i)
+        secoes.setWidth(0, forSegment: i)
+      }
+    } else {
+      secoes.segmentCount = 1
+      secoes.setLabel("Menu", forSegment: 0)
+      secoes.setImage(nil, forSegment: 0)
+      secoes.setToolTip(tr("Mostrar todas as seções"), forSegment: 0)
+      secoes.setWidth(0, forSegment: 0)
     }
     secoes.invalidateIntrinsicContentSize()
     secoes.sizeToFit()
     marcarSecao()
+  }
+  func abrirSecoes(_ abrir: Bool) {
+    relogioSecoes?.invalidate()
+    if abrir {
+      let t = Timer(timeInterval: 6, repeats: false) { [weak self] _ in self?.abrirSecoes(false) }
+      RunLoop.main.add(t, forMode: .common); relogioSecoes = t
+      vigiarCliqueFora()
+    }
+    guard abrir != secoesAbertas else { return }
+    if abrir {
+      secoesAbertas = true
+      montarAbas()
+      // expande: cada segmento cresce da largura mínima até a do texto
+      let finais = largurasNaturais()
+      animarLarguras(de: finais.map { _ in 4 }, para: finais) { [weak self] in
+        guard let self = self else { return }
+        for i in 0..<self.secoes.segmentCount { self.secoes.setWidth(0, forSegment: i) }
+        self.secoes.sizeToFit()
+      }
+    } else {
+      // recolhe: encolhe os segmentos e só então vira "Menu"
+      let iniciais = largurasNaturais()
+      animarLarguras(de: iniciais, para: iniciais.map { _ in 4 }) { [weak self] in
+        guard let self = self else { return }
+        self.secoesAbertas = false
+        self.montarAbas()
+      }
+    }
+  }
+  // largura de cada segmento pelo texto (o NSSegmentedControl devolve 0 quando é automática)
+  func largurasNaturais() -> [CGFloat] {
+    let fonte = secoes.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    return (0..<secoes.segmentCount).map { i in
+      ceil(((secoes.label(forSegment: i) ?? "") as NSString).size(withAttributes: [.font: fonte]).width) + 18
+    }
+  }
+  var animacaoSecoes: Timer?
+  func animarLarguras(de: [CGFloat], para: [CGFloat], duracao: Double = 0.22, fim: @escaping () -> Void) {
+    animacaoSecoes?.invalidate()
+    let inicio = CACurrentMediaTime()
+    let passo: (Double) -> Void = { [weak self] f in
+      guard let self = self else { return }
+      let e = 1 - pow(1 - f, 3) // ease-out
+      for i in 0..<min(self.secoes.segmentCount, de.count) {
+        self.secoes.setWidth(de[i] + (para[i] - de[i]) * CGFloat(e), forSegment: i)
+      }
+      self.secoes.alphaValue = CGFloat(0.35 + 0.65 * (para.reduce(0,+) >= de.reduce(0,+) ? e : 1 - e))
+      self.secoes.sizeToFit()
+    }
+    passo(0)
+    let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] t in
+      let f = min(1, (CACurrentMediaTime() - inicio) / duracao)
+      passo(f)
+      if f >= 1 { t.invalidate(); self?.secoes.alphaValue = 1; fim() }
+    }
+    RunLoop.main.add(t, forMode: .common)
+    animacaoSecoes = t
+  }
+  // clique em qualquer lugar fora do menu aberto recolhe
+  var monitorCliqueFora: Any?
+  func vigiarCliqueFora() {
+    guard monitorCliqueFora == nil else { return }
+    monitorCliqueFora = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] ev in
+      guard let self = self, self.secoesAbertas else { return ev }
+      let dentro = ev.window === self.secoes.window &&
+        self.secoes.bounds.contains(self.secoes.convert(ev.locationInWindow, from: nil))
+      if !dentro { self.abrirSecoes(false) }
+      return ev
+    }
+    // app perdeu o foco (clicou em outra janela/app): recolhe também
+    NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+      if self?.secoesAbertas == true { self?.abrirSecoes(false) }
+    }
   }
   @objc func alternarAba(_ m: NSMenuItem) {
     guard let caminho = m.representedObject as? String else { return }
@@ -943,7 +1075,11 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     relogioResize = t
   }
   func windowDidEnterFullScreen(_ n: Notification) { avisarAlturaDaBarra(forcar: true); posicionarAlca(); reenquadrarPaginas(); reavisarLayout() }
-  func windowDidExitFullScreen(_ n: Notification) { avisarAlturaDaBarra(forcar: true); posicionarAlca(); reenquadrarPaginas(); reavisarLayout() }
+  func windowDidExitFullScreen(_ n: Notification) {
+    // no cinema a barra continua escondida depois de sair da tela cheia
+    if cinema { window?.toolbar?.isVisible = false; botoesDaJanela(ver: false) }
+    avisarAlturaDaBarra(forcar: true); posicionarAlca(); reenquadrarPaginas(); reavisarLayout()
+  }
 
   // ---------- navegação ----------
   func webView(_ w: WKWebView, didCommit n: WKNavigation!) { avisarAlturaDaBarra(forcar: true, em: w) }
@@ -1121,7 +1257,7 @@ final class Delegado: NSObject, NSApplicationDelegate {
     let abas = NSMenuItem(title: tr("Abas na Barra"), action: nil, keyEquivalent: "")
     abas.submenu = janela.menuDeAbas()
     ver += [abas]
-    ver += [.separator(), item("Picture-in-Picture", #selector(Janela.alternarPIP), "p", [.command]),
+    ver += [.separator(), item("Picture-in-Picture", #selector(Janela.alternarPIP), "p", [.command], alvo: janela),
             item("Modo Cinema", #selector(Janela.alternarCinema), "c", [.command, .shift]),
             item("Aumentar", #selector(Janela.aumentarZoom), "+"),
             { let i = item("Aumentar ", #selector(Janela.aumentarZoom), "="); i.isHidden = true; i.allowsKeyEquivalentWhenHidden = true; return i }(),
