@@ -31,7 +31,30 @@ O Brisa é um app nativo do macOS que abre o YouTube numa janela limpa, no estil
 
 Precisa de macOS 13 (Ventura) ou mais novo. Funciona em Mac com chip Apple e com Intel.
 
-### Pelo Homebrew
+> Este é um fork do [Brisa original](https://github.com/pinhoco/Brisa). O ad blocker, o Picture-in-Picture, a qualidade máxima, o menu retrátil e as correções do modo cinema só existem aqui: pra tê-los, monte o app a partir deste repositório.
+
+### Montar a partir do código (este fork)
+
+Precisa das ferramentas de linha de comando do Xcode (`xcode-select --install`).
+
+```bash
+git clone https://github.com/mooshmassacre/Brisa.git
+cd Brisa
+./montar.sh
+```
+
+O app é montado, instalado em `/Applications` e aberto. App montado no próprio Mac não passa pelo aviso do macOS de desenvolvedor não identificado.
+
+Pra atualizar depois, dentro da pasta:
+
+```bash
+git pull
+./montar.sh
+```
+
+### Versão original (sem as mudanças deste fork)
+
+Pelo Homebrew:
 
 ```bash
 brew tap pinhoco/brisa
@@ -39,31 +62,7 @@ brew trust --cask pinhoco/brisa/brisa
 brew install --cask brisa
 ```
 
-O segundo comando diz ao Homebrew que você confia na receita do Brisa (o Homebrew pede isso pra receita que não é da lista oficial dele). Pra atualizar depois: `brew upgrade --cask brisa`. Na primeira abertura vale o mesmo aviso do macOS explicado abaixo.
-
-### Baixar o app pronto
-
-1. Baixe o `Brisa-<versão>.zip` na página de [versões](../../releases).
-2. Abra o zip e arraste o **Brisa** pra pasta **Aplicativos**.
-3. Na primeira vez, o macOS avisa que o app é de um desenvolvedor não identificado (o app não tem a assinatura paga da Apple). Pra liberar: tente abrir o app uma vez, depois vá em **Ajustes do Sistema > Privacidade e Segurança** e clique em **Abrir Mesmo Assim**.
-
-Se preferir pelo Terminal:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Brisa.app
-```
-
-### Montar a partir do código
-
-Precisa das ferramentas de linha de comando do Xcode (`xcode-select --install`).
-
-```bash
-git clone https://github.com/pinhoco/Brisa.git
-cd Brisa
-./montar.sh
-```
-
-O app é montado, instalado em `/Applications` e aberto. App montado no próprio Mac não passa pelo aviso do macOS.
+Ou baixe o `Brisa-<versão>.zip` nas [versões do original](https://github.com/pinhoco/Brisa/releases) e arraste o **Brisa** pra **Aplicativos**. Na primeira vez, o macOS avisa que o app é de um desenvolvedor não identificado: tente abrir uma vez, depois vá em **Ajustes do Sistema > Privacidade e Segurança** e clique em **Abrir Mesmo Assim** (ou rode `xattr -dr com.apple.quarantine /Applications/Brisa.app`).
 
 ## Atalhos
 
@@ -106,4 +105,4 @@ Pra testar sem mexer na tela, abra o app com `open --env YT_DEPURAR=<pasta> /App
 
 ### In English
 
-Brisa (Portuguese for "breeze") is a calm, minimal, native macOS app for watching YouTube, with a YouTube Music tab. A feed that's truly yours, focused on the channels you subscribed to: it opens on your Subscriptions feed, hides Shorts, gives videos a clean edge-to-edge player, blocks ads, supports Picture-in-Picture (⌘P), picks the highest video quality on fast connections and uses the system's Liquid Glass toolbar on macOS 26. Available in English, Portuguese and Spanish: it follows your Mac's language, and you can pick another one in the app settings (YouTube's own buttons switch too). Your Google login stays on your Mac; the app collects nothing. Requires macOS 13 or later (Apple Silicon and Intel). Install it with Homebrew (`brew tap pinhoco/brisa`, `brew trust --cask pinhoco/brisa/brisa`, `brew install --cask brisa`), download the zip from Releases, or build it with `./montar.sh`. Not affiliated with YouTube or Google. MIT license.
+Brisa (Portuguese for "breeze") is a calm, minimal, native macOS app for watching YouTube, with a YouTube Music tab. A feed that's truly yours, focused on the channels you subscribed to: it opens on your Subscriptions feed, hides Shorts, gives videos a clean edge-to-edge player, blocks ads, supports Picture-in-Picture (⌘P), picks the highest video quality on fast connections and uses the system's Liquid Glass toolbar on macOS 26. Available in English, Portuguese and Spanish: it follows your Mac's language, and you can pick another one in the app settings (YouTube's own buttons switch too). Your Google login stays on your Mac; the app collects nothing. Requires macOS 13 or later (Apple Silicon and Intel). This is a fork of [pinhoco/Brisa](https://github.com/pinhoco/Brisa); to get this fork's features, build it: `git clone https://github.com/mooshmassacre/Brisa.git && cd Brisa && ./montar.sh`. Homebrew and the Releases zip install the original version. Not affiliated with YouTube or Google. MIT license.
