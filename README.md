@@ -14,10 +14,13 @@ O Brisa é um app nativo do macOS que abre o YouTube numa janela limpa, no estil
 
 - **Seu feed primeiro.** O app já abre nos vídeos dos canais que você assina, em ordem de data, do mais novo pro mais antigo, sem a seção "Mais relevantes" no meio.
 - **Sem Shorts.** Eles somem das listas, das buscas e dos canais. Link de Short abre como vídeo normal.
-- **Abas na barra de cima:** Inscrições, Assistir mais tarde, Indicações (a página inicial do YouTube), Histórico, Playlists, Canais e Música. Dá pra esconder as que você não usa.
+- **Abas na barra de cima, num menu retrátil:** Inscrições, Assistir mais tarde, Indicações (a página inicial do YouTube), Histórico, Playlists, Canais e Música. A barra mostra só o botão **Menu**; um clique abre todas as abas com animação, e o menu se recolhe ao escolher uma, ao clicar fora ou depois de 6 segundos. Dá pra esconder as abas que você não usa.
 - **YouTube Music numa aba.** A aba Música abre o YouTube Music com a mesma conta, já logado. A música continua tocando enquanto você navega pelas outras abas, e a busca da barra procura no Music quando ele está aberto.
 - **Página do vídeo arejada:** player de borda a borda, no formato do vídeo, com descrição e comentários embaixo e as recomendações ao lado. As recomendações podem ser desligadas, pra ficar só o player e os comentários.
-- **Modo cinema** (⌘⇧C): só o vídeo na janela, com controles em vidro que somem sozinhos.
+- **Modo cinema** (⌘⇧C): só o vídeo na janela, com controles em vidro que somem sozinhos. O Esc não tira do modo cinema (no máximo sai da tela cheia), e o player nunca mais volta com um vazio em cima.
+- **Picture-in-Picture** (⌘P): o vídeo flutua sobre as outras janelas, com o botão de PiP do próprio macOS na barra. ⌘P de novo traz de volta.
+- **Sem anúncios.** O anúncio é tirado da resposta do player antes de ser servido. Se algum escapar, ele fica invisível e mudo, é pulado na hora (inclusive com um clique de verdade no botão Pular) e, no pior caso, aparece só um instante de tela preta.
+- **Qualidade máxima automática:** com conexão de 100 Mbps ou mais (medida pelo próprio player), o vídeo fica travado na maior qualidade disponível (4K, 1440p, 1080p…). Abaixo disso, fica no automático do YouTube.
 - **Grade que se adapta à janela:** de 1 a 6 colunas, conforme a largura.
 - **Tema claro e escuro**, e **zoom da interface** com ⌘+ e ⌘−.
 - **Português, inglês e espanhol.** O app segue o idioma do Mac. Nos ajustes dá pra escolher outro, e aí os botões do YouTube e do YouTube Music mudam junto.
@@ -70,11 +73,12 @@ O app é montado, instalado em `/Applications` e aberto. App montado no próprio
 | ⌘F ou ⌘L | Busca |
 | ⌘[ e ⌘] | Voltar e avançar |
 | ⌘R | Recarregar |
+| ⌘P | Picture-in-Picture (vídeo flutuante); de novo, volta pra janela |
 | ⌘⇧C | Modo cinema |
 | ⌘+ ⌘− ⌘0 | Aumentar, diminuir e voltar o tamanho da interface |
 | ⌃⌘F | Tela cheia |
 
-No modo cinema: espaço pausa, ← e → pulam 10 segundos, Esc sai e clique duplo põe em tela cheia.
+No modo cinema: espaço ou K pausa, ← e → (ou J e L) pulam 10 segundos, clique duplo põe em tela cheia e Esc só sai da tela cheia. Pra sair do modo cinema, ⌘⇧C ou o botão de sair nos controles.
 
 ## Ajustes
 
@@ -85,7 +89,8 @@ No botão da sua foto, no canto direito da barra, ficam os **Ajustes do app**: a
 - `fonte/main.swift`: a janela, a barra de cima, os menus, uma página por aba e o pré-carregamento.
 - `fonte/Textos.swift`: os textos do app em português, inglês e espanhol. Pra traduzir pra outro idioma, é só acrescentar uma coluna.
 - `web/estilo.css`: o visual que vai por cima do YouTube.
-- `web/tela.js`: as regras dentro da página (sem Shorts, modo teatro, modo cinema, troca de tema).
+- `web/tela.js`: as regras dentro da página (sem Shorts, modo teatro, modo cinema, troca de tema, qualidade máxima).
+- `web/adblock.js`: o bloqueador de anúncios.
 - `montar.sh`: compila pra Intel e Apple Silicon e instala. Com `--pacote`, gera o `.zip` em `dist/`.
 - `homebrew.sh`: depois de publicar uma versão, atualiza a receita do Homebrew (repositório `homebrew-brisa`).
 
@@ -101,4 +106,4 @@ Pra testar sem mexer na tela, abra o app com `open --env YT_DEPURAR=<pasta> /App
 
 ### In English
 
-Brisa (Portuguese for "breeze") is a calm, minimal, native macOS app for watching YouTube, with a YouTube Music tab. A feed that's truly yours, focused on the channels you subscribed to: it opens on your Subscriptions feed, hides Shorts, gives videos a clean edge-to-edge player and uses the system's Liquid Glass toolbar on macOS 26. Available in English, Portuguese and Spanish: it follows your Mac's language, and you can pick another one in the app settings (YouTube's own buttons switch too). Your Google login stays on your Mac; the app collects nothing. Requires macOS 13 or later (Apple Silicon and Intel). Install it with Homebrew (`brew tap pinhoco/brisa`, `brew trust --cask pinhoco/brisa/brisa`, `brew install --cask brisa`), download the zip from Releases, or build it with `./montar.sh`. Not affiliated with YouTube or Google. MIT license.
+Brisa (Portuguese for "breeze") is a calm, minimal, native macOS app for watching YouTube, with a YouTube Music tab. A feed that's truly yours, focused on the channels you subscribed to: it opens on your Subscriptions feed, hides Shorts, gives videos a clean edge-to-edge player, blocks ads, supports Picture-in-Picture (⌘P), picks the highest video quality on fast connections and uses the system's Liquid Glass toolbar on macOS 26. Available in English, Portuguese and Spanish: it follows your Mac's language, and you can pick another one in the app settings (YouTube's own buttons switch too). Your Google login stays on your Mac; the app collects nothing. Requires macOS 13 or later (Apple Silicon and Intel). Install it with Homebrew (`brew tap pinhoco/brisa`, `brew trust --cask pinhoco/brisa/brisa`, `brew install --cask brisa`), download the zip from Releases, or build it with `./montar.sh`. Not affiliated with YouTube or Google. MIT license.
