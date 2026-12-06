@@ -108,7 +108,15 @@
   const AD_CSS = REGEX_ADS.map(s => s + '{display:none!important;visibility:hidden!important;opacity:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important}').join('\n')
     // reserva: se um anúncio escapar da limpeza da resposta, esconde o quadro dele
     // até o pulo acontecer (evita o "flash" do anúncio)
-    + '\nhtml[brisa-anuncio] #movie_player video{opacity:0!important}';
+    + '\nhtml[brisa-anuncio] #movie_player video{opacity:0!important}'
+    // esconde o anúncio inteiro (vídeo, imagem, textos) no instante em que o player vira ad-showing,
+    // sem esperar o laço. opacity (e não display) pra o botão Pular continuar clicável pelo clique nativo.
+    // html[brisa-anuncio-mostrar] desliga isso se o anúncio não sair em 20 s (nunca fica tela preta).
+    + '\nhtml:not([brisa-anuncio-mostrar]) #movie_player.ad-showing video,'
+    + 'html:not([brisa-anuncio-mostrar]) #movie_player.ad-showing .ytp-ad-module,'
+    + 'html:not([brisa-anuncio-mostrar]) #movie_player.ad-showing [class*="ytp-ad-"],'
+    + 'html:not([brisa-anuncio-mostrar]) #movie_player.ad-showing [class*="ad-player-overlay"]{opacity:0!important}'
+    + '\nhtml:not([brisa-anuncio-mostrar]) #movie_player.ad-showing{background:#000!important}';
   const estiloAd = document.createElement('style');
   estiloAd.id = 'brisa-ad-style';
   estiloAd.textContent = AD_CSS;
@@ -186,11 +194,12 @@
     let ultimoCliqueNativo = 0;
     const terminarAnuncio = (v) => {
       document.documentElement.removeAttribute('brisa-anuncio');
+      document.documentElement.removeAttribute('brisa-anuncio-mostrar');
       if (!emAnuncio) return;
       emAnuncio = false;
       if (v) { try { v.playbackRate = 1; v.muted = mudoAntes; } catch (e) {} }
     };
-    setInterval(() => {
+    const verificar = () => {
       try {
         const v = player.querySelector('video');
         if (!player.classList.contains('ad-showing')) { terminarAnuncio(v); return; }
@@ -201,8 +210,10 @@
         if (!anuncioNaTela) { terminarAnuncio(v); return; }
         if (!emAnuncio) { emAnuncio = true; inicioAnuncio = Date.now(); mudoAntes = v ? v.muted : false; }
         // anúncio que não sai em 20 s: desiste de esconder, pra nunca ficar tela preta
-        if (Date.now() - inicioAnuncio > 20000) document.documentElement.removeAttribute('brisa-anuncio');
-        else document.documentElement.setAttribute('brisa-anuncio', '');
+        if (Date.now() - inicioAnuncio > 20000) {
+          document.documentElement.removeAttribute('brisa-anuncio');
+          document.documentElement.setAttribute('brisa-anuncio-mostrar', '');
+        } else document.documentElement.setAttribute('brisa-anuncio', '');
         // click ainda ajuda em anúncios de sobreposição; o pulo real é o seek
         const botaoSkip = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button, #skip-ad-button');
         if (botaoSkip) {
@@ -223,7 +234,10 @@
           v.currentTime = Math.max(0, v.duration - 0.15);
         }
       } catch (e) {}
-    }, 250);
+    };
+    setInterval(verificar, 250);
+    // reage no instante em que o YouTube marca o anúncio (só o atributo class do player: barato)
+    new MutationObserver(verificar).observe(player, { attributes: true, attributeFilter: ['class'] });
 
     // (o botão Pular já é clicado pelo laço acima; um MutationObserver no documento
     //  inteiro rodava a cada mudança da página e pesava no carregamento)
