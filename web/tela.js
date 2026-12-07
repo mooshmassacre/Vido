@@ -528,6 +528,39 @@
   // a cada vídeo novo (inclusive o próximo da fila, que não muda de página) e depois de anúncio
   document.addEventListener('loadeddata', (e) => { if (e.target && e.target.closest && e.target.closest('#movie_player')) garantirQualidade(); }, true);
   window.addEventListener('yt-navigate-finish', garantirQualidade);
+
+  // ---------- vigia de player travado (0:00 / 0:00, sem duração) ----------
+  // Às vezes, ao abrir um vídeo ou passar pro próximo, o player fica parado sem carregar nada.
+  // Se em 6 s o vídeo não tiver duração, destrava em degraus: play -> recarregar o vídeo -> recarregar a página.
+  // Não mexe se tiver anúncio, se o vídeo já tocou ou se a aba estiver escondida.
+  let vigiaPlayer = null;
+  function vigiarPlayer() {
+    clearTimeout(vigiaPlayer);
+    if (location.pathname !== '/watch') return;
+    const id = new URLSearchParams(location.search).get('v');
+    let degrau = 0;
+    const checar = () => {
+      if (location.pathname !== '/watch' || new URLSearchParams(location.search).get('v') !== id) return;
+      if (document.hidden) { vigiaPlayer = setTimeout(checar, 2000); return; }
+      const p = document.getElementById('movie_player');
+      const v = p && p.querySelector('video');
+      if (p && p.classList.contains('ad-showing')) { vigiaPlayer = setTimeout(checar, 3000); return; }
+      const carregou = v && isFinite(v.duration) && v.duration > 0;
+      if (carregou) return;
+      degrau++;
+      try {
+        if (degrau === 1 && p && p.playVideo) p.playVideo();
+        else if (degrau === 2 && p && p.loadVideoById && id) p.loadVideoById(id, 0);
+        else if (degrau >= 3) { location.reload(); return; }
+      } catch (e) {}
+      vigiaPlayer = setTimeout(checar, 5000);
+    };
+    vigiaPlayer = setTimeout(checar, 6000);
+  }
+  window.addEventListener('yt-navigate-finish', vigiarPlayer);
+  document.addEventListener('DOMContentLoaded', vigiarPlayer);
+  // próximo vídeo da fila: o <video> recomeça (emptied) sem a página mudar de endereço
+  document.addEventListener('emptied', (e) => { if (e.target && e.target.closest && e.target.closest('#movie_player')) vigiarPlayer(); }, true);
   window.addEventListener('yt-navigate-finish', arrumar);
   document.addEventListener('DOMContentLoaded', arrumar);
 })();
