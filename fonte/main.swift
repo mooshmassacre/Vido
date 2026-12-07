@@ -78,7 +78,7 @@ final class Alca: NSView {
 
 final class Ponte: NSObject, WKScriptMessageHandler {
   weak var dono: Janela?
-  func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) { dono?.recebeu(m.body, de: m.webView) }
+  func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) { dono?.recebeu(m.body, de: m.webView, doFramePrincipal: m.frameInfo.isMainFrame) }
 }
 
 extension NSToolbarItem.Identifier {
@@ -733,8 +733,11 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     }
   }
   // avisos da página (tela.js): sair do cinema, tela cheia, mostrar/esconder controles
-  func recebeu(_ corpo: Any, de origem: WKWebView?) {
+  func recebeu(_ corpo: Any, de origem: WKWebView?, doFramePrincipal: Bool = true) {
     guard origem == nil || origem === web else { return }
+    // a ponte "tela" é exposta a todos os frames da webview; os scripts do Brisa só
+    // rodam no frame principal, então ignora mensagens de iframes (anúncios, embeds)
+    guard doFramePrincipal else { return }
     guard let d = corpo as? [String: Any], let acao = d["acao"] as? String else { return }
     switch acao {
     case "sairCinema": if cinema { sairCinema() }

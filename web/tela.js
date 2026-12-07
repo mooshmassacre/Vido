@@ -517,11 +517,17 @@
     clearTimeout(relogioQualidade);
     let n = 0;
     const t = () => {
+      // só mexe na qualidade DEPOIS que o vídeo já começou a tocar: forçar 4K antes do
+      // primeiro quadro faz o player carregar muito mais dados e aumenta a tela preta no início
+      const p = document.getElementById('movie_player');
+      const v = p && p.querySelector('video');
+      const tocando = v && v.currentTime > 0.3 && !v.paused && v.readyState >= 3;
+      if (!tocando) { if (n++ < 60) relogioQualidade = setTimeout(t, 400); return; }
       // medida nova (vídeo atual) ou a última da sessão; sem nenhuma, espera o vídeo baixar uns pedaços
       const mbps = medirMbps() || ultimaMedida();
-      if (mbps == null) { if (n++ < 40) relogioQualidade = setTimeout(t, 500); return; }
+      if (mbps == null) { if (n++ < 60) relogioQualidade = setTimeout(t, 500); return; }
       if (mbps < LIMITE_MBPS) { qualidadeAutomatica(); return; }
-      if (!qualidadeMaxima() && n++ < 40) relogioQualidade = setTimeout(t, 300);
+      if (!qualidadeMaxima() && n++ < 60) relogioQualidade = setTimeout(t, 300);
     };
     t();
   }
