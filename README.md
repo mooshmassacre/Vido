@@ -1,8 +1,30 @@
-# Brisa
+<p align="center">
+  <img src="docs/banner.png" alt="Brisa: um jeito calmo de assistir YouTube no Mac" width="100%">
+</p>
 
-**Um feed realmente seu. Focado nos conteúdos que você se inscreveu pra assistir.**
+<h1 align="center">Brisa</h1>
 
-Um jeito calmo de assistir YouTube no Mac.
+<p align="center"><b>Um feed realmente seu. Focado nos conteúdos que você se inscreveu pra assistir.</b></p>
+
+<p align="center">Inscrições primeiro · Sem Shorts · Sem anúncios · Modo cinema · Picture-in-Picture · YouTube Music</p>
+
+<p align="center">
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-16191d?style=for-the-badge&logo=apple&logoColor=white&labelColor=3a3f45">
+  <img alt="Versão 1.3.0" src="https://img.shields.io/badge/vers%C3%A3o-1.3.0-3a8fb7?style=for-the-badge&labelColor=3a3f45">
+  <img alt="Apple Silicon e Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-6aa889?style=for-the-badge&labelColor=3a3f45">
+  <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-e8eef2?style=for-the-badge&labelColor=3a3f45">
+</p>
+
+<p align="center">
+  <a href="#instalar"><b>Instalar</b></a> ·
+  <a href="#o-que-ele-faz">Recursos</a> ·
+  <a href="#atalhos">Atalhos</a> ·
+  <a href="#ajustes">Ajustes</a> ·
+  <a href="#como-é-feito-pra-quem-quer-mexer">Como é feito</a> ·
+  <a href="https://github.com/mooshmassacre/Brisa/releases">Versões</a>
+</p>
+
+---
 
 ![O Brisa aberto nas Inscrições: grade com os vídeos mais novos dos canais assinados](docs/inscricoes.png)
 
