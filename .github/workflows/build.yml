@@ -1,0 +1,98 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Compila o app universal (Intel + Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ambiente
+        run: |
+          sw_vers
+          xcodebuild -version
+          swiftc --version
+          node --version
+
+      - name: Valida o Info.plist
+        run: plutil -lint Info.plist
+
+      - name: Valida a sintaxe dos scripts
+        run: |
+          node --check web/tela.js
+          node --check web/adblock.js
+
+      - name: Compila e empacota
+        run: |
+          chmod +x montar.sh
+          ./montar.sh --pacote
+          ls -lh dist/
+
+      - name: Confere o pacote
+        run: |
+          cd dist
+          unzip -q "Brisa-"*.zip
+          test -x "Brisa.app/Contents/MacOS/Brisa"
+          lipo -info "Brisa.app/Contents/MacOS/Brisa" | grep -q 'arm64'
+          lipo -info "Brisa.app/Contents/MacOS/Brisa" | grep -q 'x86_64'
+          test -s "Brisa.app/Contents/Resources/icone.icns"
+          test -s "Brisa.app/Contents/Resources/estilo.css"
+          test -s "Brisa.app/Contents/Resources/tela.js"
+          test -s "Brisa.app/Contents/Resources/adblock.js"
+          plutil -p "Brisa.app/Contents/Info.plist" \
+            | grep -E 'CFBundleShortVersionString' \
+            | grep -oE '[0-9]+\.[0-9]+\.[0-9]+'
+
+      - name: Sobe o artefato da build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Brisa-macos-universal
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Publica a Release ao criar uma tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  requeue:
+    name: Repete se o runner não for alocado
+    needs: macos
+    if: failure() && github.run_attempt < 3
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Reenfileira os jobs que falharam (até 3 tentativas)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          echo "Tentativa ${{ github.run_attempt }} sem sucesso; reenfileirando."
+          curl -sf -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/rerun-failed-jobs"
+          echo "Reenvio solicitado."
