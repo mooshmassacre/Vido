@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="660" viewBox="0 0 1600 660">
+<rect width="1600" height="660" fill="#F4F5F6"/>
+<text x="64" y="86" font-family="Tenor Sans" font-size="44" font-weight="400" fill="#23272B" text-anchor="start" letter-spacing="10">ROADMAP</text>
+<text x="66" y="120" font-family="Helvetica Neue, Helvetica, Arial" font-size="19" font-weight="300" fill="#70777E" text-anchor="start">O caminho da Vido — direções, não promessas.</text>
+<line x1="239.0" y1="170" x2="1361.0" y2="170" stroke="#E3E5E8" stroke-width="2"/>
+<circle cx="239.0" cy="170" r="13" fill="#23272B"/>
+<path d="M 233.0 170 l 4 5 l 8 -9" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="64.0" y="210" width="350.0" height="390" rx="10" fill="#FFFFFF" stroke="#E3E5E8" stroke-width="1"/>
+<text x="92.0" y="258" font-family="Tenor Sans" font-size="22" font-weight="400" fill="#23272B" text-anchor="start" letter-spacing="5">ENTREGUE</text>
+<text x="92.0" y="284" font-family="Helvetica Neue, Helvetica, Arial" font-size="14" font-weight="500" fill="#70777E" text-anchor="start" letter-spacing="2">v1.4</text>
+<line x1="92.0" y1="302" x2="386.0" y2="302" stroke="#E3E5E8"/>
+<rect x="92.0" y="331" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="114.0" y="338" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Sem anúncios</text>
+<rect x="92.0" y="373" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="114.0" y="380" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Picture-in-Picture (⌘P)</text>
+<rect x="92.0" y="415" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="114.0" y="422" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Qualidade máxima automática</text>
+<rect x="92.0" y="457" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="114.0" y="464" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Modo cinema · YouTube Music</text>
+<rect x="92.0" y="499" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="114.0" y="506" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Nova identidade visual</text>
+<circle cx="613.0" cy="170" r="13" fill="#3E444A"/>
+<circle cx="613.0" cy="170" r="4.5" fill="#F4F5F6"/>
+<rect x="438.0" y="210" width="350.0" height="390" rx="10" fill="#FFFFFF" stroke="#E3E5E8" stroke-width="1"/>
+<text x="466.0" y="258" font-family="Tenor Sans" font-size="22" font-weight="400" fill="#23272B" text-anchor="start" letter-spacing="5">EM BREVE</text>
+<text x="466.0" y="284" font-family="Helvetica Neue, Helvetica, Arial" font-size="14" font-weight="500" fill="#70777E" text-anchor="start" letter-spacing="2">próximas</text>
+<line x1="466.0" y1="302" x2="760.0" y2="302" stroke="#E3E5E8"/>
+<rect x="466.0" y="331" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="488.0" y="338" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">App assinado e notarizado</text>
+<rect x="466.0" y="373" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="488.0" y="380" font-family="Menlo, monospace" font-size="15" font-weight="400" fill="#70777E" text-anchor="start">(sem aviso do Gatekeeper)</text>
+<rect x="466.0" y="415" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="488.0" y="422" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Atalhos personalizáveis</text>
+<rect x="466.0" y="457" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="488.0" y="464" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Tema seguindo o sistema</text>
+<circle cx="987.0" cy="170" r="12" fill="#F4F5F6" stroke="#70777E" stroke-width="2.4"/>
+<rect x="812.0" y="210" width="350.0" height="390" rx="10" fill="#FFFFFF" stroke="#E3E5E8" stroke-width="1"/>
+<text x="840.0" y="258" font-family="Tenor Sans" font-size="22" font-weight="400" fill="#23272B" text-anchor="start" letter-spacing="5">PLANEJADO</text>
+<text x="840.0" y="284" font-family="Helvetica Neue, Helvetica, Arial" font-size="14" font-weight="500" fill="#70777E" text-anchor="start" letter-spacing="2">depois</text>
+<line x1="840.0" y1="302" x2="1134.0" y2="302" stroke="#E3E5E8"/>
+<rect x="840.0" y="331" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="862.0" y="338" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Instalar via Homebrew</text>
+<rect x="840.0" y="373" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="862.0" y="380" font-family="Menlo, monospace" font-size="15" font-weight="400" fill="#70777E" text-anchor="start">brew install --cask vido</text>
+<rect x="840.0" y="415" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="862.0" y="422" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Mini-player persistente</text>
+<rect x="840.0" y="457" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="862.0" y="464" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Legendas no modo cinema</text>
+<circle cx="1361.0" cy="170" r="12" fill="#F4F5F6" stroke="#AEB4BA" stroke-width="2.4" stroke-dasharray="3 4"/>
+<rect x="1186.0" y="210" width="350.0" height="390" rx="10" fill="#FFFFFF" stroke="#E3E5E8" stroke-width="1"/>
+<text x="1214.0" y="258" font-family="Tenor Sans" font-size="22" font-weight="400" fill="#23272B" text-anchor="start" letter-spacing="5">EXPLORANDO</text>
+<text x="1214.0" y="284" font-family="Helvetica Neue, Helvetica, Arial" font-size="14" font-weight="500" fill="#70777E" text-anchor="start" letter-spacing="2">ideias</text>
+<line x1="1214.0" y1="302" x2="1508.0" y2="302" stroke="#E3E5E8"/>
+<rect x="1214.0" y="331" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="1236.0" y="338" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Atualização automática</text>
+<rect x="1214.0" y="373" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="1236.0" y="380" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Mais idiomas</text>
+<rect x="1214.0" y="415" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="1236.0" y="422" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Controles de mídia globais</text>
+<rect x="1214.0" y="457" width="12" height="2.4" rx="1" fill="#3E444A"/>
+<text x="1236.0" y="464" font-family="Helvetica Neue, Helvetica, Arial" font-size="17" font-weight="300" fill="#2C3034" text-anchor="start">Ideias da comunidade</text>
+</svg>

@@ -51,6 +51,12 @@ cd Vido
 ./montar.sh
 ```
 
+## Roadmap
+
+<p align="center">
+  <img src="docs/roadmap.png" alt="Roadmap do Vido: entregue, em breve, planejado e explorando" width="100%">
+</p>
+
 ## Origem
 
 Começou como um fork do [Brisa](https://github.com/pinhoco/Brisa), de pinhoco. Licença [MIT](LICENSE).
