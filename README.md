@@ -26,6 +26,10 @@
 
 ---
 
+<p align="center">
+  <img src="docs/demo.gif" alt="Demonstração do Vido: um anúncio é bloqueado e o vídeo abre em Picture-in-Picture" width="82%">
+</p>
+
 ![O Vido aberto nas Inscrições: grade com os vídeos mais novos dos canais assinados](docs/inscricoes.png)
 
 O Vido é um app nativo do macOS que abre o YouTube numa janela limpa, no estilo dos apps da Apple: sem anúncios, a página inicial é o feed das suas inscrições, os Shorts não aparecem e o vídeo ganha espaço. No macOS 26, a barra de cima usa o Liquid Glass do sistema.
