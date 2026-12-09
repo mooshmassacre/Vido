@@ -90,10 +90,10 @@ let TRADUCOES: [String: (en: String, es: String)] = [
   "Automático (do Mac)": ("Automatic (Mac language)", "Automático (idioma del Mac)"),
 
   // menus de cima
-  "Sobre o Brisa": ("About Brisa", "Acerca de Brisa"),
-  "Ocultar Brisa": ("Hide Brisa", "Ocultar Brisa"),
+  "Sobre o Vido": ("About Vido", "Acerca de Vido"),
+  "Ocultar Vido": ("Hide Vido", "Ocultar Vido"),
   "Ocultar Outros": ("Hide Others", "Ocultar otros"),
-  "Encerrar Brisa": ("Quit Brisa", "Salir de Brisa"),
+  "Encerrar Vido": ("Quit Vido", "Salir de Vido"),
   "Editar": ("Edit", "Edición"),
   "Desfazer": ("Undo", "Deshacer"),
   "Refazer": ("Redo", "Rehacer"),

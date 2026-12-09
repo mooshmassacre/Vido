@@ -47,22 +47,22 @@ jobs:
       - name: Confere o pacote
         run: |
           cd dist
-          unzip -q "Brisa-"*.zip
-          test -x "Brisa.app/Contents/MacOS/Brisa"
-          lipo -info "Brisa.app/Contents/MacOS/Brisa" | grep -q 'arm64'
-          lipo -info "Brisa.app/Contents/MacOS/Brisa" | grep -q 'x86_64'
-          test -s "Brisa.app/Contents/Resources/icone.icns"
-          test -s "Brisa.app/Contents/Resources/estilo.css"
-          test -s "Brisa.app/Contents/Resources/tela.js"
-          test -s "Brisa.app/Contents/Resources/adblock.js"
-          plutil -p "Brisa.app/Contents/Info.plist" \
+          unzip -q "Vido-"*.zip
+          test -x "Vido.app/Contents/MacOS/Vido"
+          lipo -info "Vido.app/Contents/MacOS/Vido" | grep -q 'arm64'
+          lipo -info "Vido.app/Contents/MacOS/Vido" | grep -q 'x86_64'
+          test -s "Vido.app/Contents/Resources/icone.icns"
+          test -s "Vido.app/Contents/Resources/estilo.css"
+          test -s "Vido.app/Contents/Resources/tela.js"
+          test -s "Vido.app/Contents/Resources/adblock.js"
+          plutil -p "Vido.app/Contents/Info.plist" \
             | grep -E 'CFBundleShortVersionString' \
             | grep -oE '[0-9]+\.[0-9]+\.[0-9]+'
 
       - name: Sobe o artefato da build
         uses: actions/upload-artifact@v5
         with:
-          name: Brisa-macos-universal
+          name: Vido-macos-universal
           path: dist/*.zip
           if-no-files-found: error
 

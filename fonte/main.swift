@@ -1,4 +1,4 @@
-// Brisa: um jeito calmo de assistir YouTube no Mac. Janela nativa (no macOS 26, barra em Liquid Glass)
+// Vido: um jeito calmo de assistir YouTube no Mac. Janela nativa (no macOS 26, barra em Liquid Glass)
 // com o youtube.com por baixo, restilizado pelo web/estilo.css e com as regras do web/tela.js
 // (início = Inscrições, sem Shorts, recomendações ao lado dos comentários). Montar com ./montar.sh.
 // Não é afiliado ao YouTube nem ao Google.
@@ -129,8 +129,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     if !adblock.isEmpty {
       uc.addUserScript(WKUserScript(source: adblock, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
-    // Diagnóstico opcional (defaults write app.brisa.mac diagnostico -bool true):
-    // registra o layout da página a cada segundo em /tmp/brisa-diag.jsonl. Serve pra
+    // Diagnóstico opcional (defaults write app.vido.mac diagnostico -bool true):
+    // registra o layout da página a cada segundo em /tmp/vido-diag.jsonl. Serve pra
     // achar bugs de posicionamento sem precisar de acesso à tela.
     if UserDefaults.standard.bool(forKey: "diagnostico") {
       let diag = """
@@ -160,10 +160,10 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       """
       uc.addUserScript(WKUserScript(source: diag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
-    // 2) Forçar tema + regras da tela (no YouTube Music o estilo do Brisa não entra)
+    // 2) Forçar tema + regras da tela (no YouTube Music o estilo do Vido não entra)
     let fonte = "if (/(^|\\.)youtube\\.com$/.test(location.hostname) && location.hostname !== 'music.youtube.com') {\nconst TELA_CLARO = \(claro);\nconst TELA_SEM_REC = \(semRec);\nconst TELA_TEXTOS = \(textoDaPaginaJSON());\nconst TELA_CSS = \(textoJS(recurso("estilo", "css")));\n\(recurso("tela", "js"))\n}"
     uc.addUserScript(WKUserScript(source: fonte, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    // no YouTube Music o estilo do Brisa não entra (quebraria a página dele): só some a barra de rolagem,
+    // no YouTube Music o estilo do Vido não entra (quebraria a página dele): só some a barra de rolagem,
     // como no resto do app. A rolagem continua pelo trackpad e pelo mouse.
     let musica = """
       if (location.hostname === 'music.youtube.com') {
@@ -213,7 +213,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
                      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                      backing: .buffered, defer: false)
-    w.title = "Brisa"
+    w.title = "Vido"
     w.titleVisibility = .hidden
     w.titlebarAppearsTransparent = true
     w.titlebarSeparatorStyle = .none
@@ -227,8 +227,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     fundo.addSubview(alca)
     w.contentView = fundo
     w.delegate = self
-    if !w.setFrameUsingName("JanelaBrisa") { w.center() }
-    w.setFrameAutosaveName("JanelaBrisa")
+    if !w.setFrameUsingName("JanelaVido") { w.center() }
+    w.setFrameAutosaveName("JanelaVido")
 
     let barra = NSToolbar(identifier: "barra")
     barra.delegate = self
@@ -561,7 +561,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     aplicarIdioma()
   }
   // O YouTube guarda o idioma da interface dele no cookie PREF (hl=...). Com um idioma escolhido na mão,
-  // o Brisa grava o mesmo ali, pra os botões e rótulos do YouTube e do YouTube Music seguirem o app.
+  // o Vido grava o mesmo ali, pra os botões e rótulos do YouTube e do YouTube Music seguirem o app.
   // No Automático, tira o hl: o YouTube volta a seguir o idioma do Mac ou o da conta.
   // O texto que as pessoas escrevem (descrição, comentários) continua como foi escrito.
   func codigoDoYouTube() -> String? {
@@ -672,8 +672,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       })()
     """) { r, e in
       let linha = "\(Date()) PIP: \(r ?? "nil") \(e.map { "\($0)" } ?? "")\n"
-      if let h = FileHandle(forWritingAtPath: "/tmp/brisa-pip.log") { h.seekToEndOfFile(); h.write(linha.data(using: .utf8)!); h.closeFile() }
-      else { try? linha.write(toFile: "/tmp/brisa-pip.log", atomically: true, encoding: .utf8) }
+      if let h = FileHandle(forWritingAtPath: "/tmp/vido-pip.log") { h.seekToEndOfFile(); h.write(linha.data(using: .utf8)!); h.closeFile() }
+      else { try? linha.write(toFile: "/tmp/vido-pip.log", atomically: true, encoding: .utf8) }
     }
   }
 
@@ -735,7 +735,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   // avisos da página (tela.js): sair do cinema, tela cheia, mostrar/esconder controles
   func recebeu(_ corpo: Any, de origem: WKWebView?, doFramePrincipal: Bool = true) {
     guard origem == nil || origem === web else { return }
-    // a ponte "tela" é exposta a todos os frames da webview; os scripts do Brisa só
+    // a ponte "tela" é exposta a todos os frames da webview; os scripts do Vido só
     // rodam no frame principal, então ignora mensagens de iframes (anúncios, embeds)
     guard doFramePrincipal else { return }
     guard let d = corpo as? [String: Any], let acao = d["acao"] as? String else { return }
@@ -750,7 +750,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     case "controles": if cinema { botoesDaJanela(ver: (d["ver"] as? Bool) ?? true) }
     case "diag":
       guard UserDefaults.standard.bool(forKey: "diagnostico") else { break }
-      let caminho = URL(fileURLWithPath: "/tmp/brisa-diag.jsonl")
+      let caminho = URL(fileURLWithPath: "/tmp/vido-diag.jsonl")
       if let attrs = try? FileManager.default.attributesOfItem(atPath: caminho.path),
          let tam = attrs[.size] as? Int, tam > 2_000_000 {
         try? FileManager.default.removeItem(at: caminho)
@@ -1234,13 +1234,13 @@ final class Delegado: NSObject, NSApplicationDelegate {
       i.keyEquivalentModifierMask = mods; i.target = alvo; i.tag = tag
       return i
     }
-    menu("Brisa", [
-      item("Sobre o Brisa", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+    menu("Vido", [
+      item("Sobre o Vido", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
       .separator(),
-      item("Ocultar Brisa", #selector(NSApplication.hide(_:)), "h"),
+      item("Ocultar Vido", #selector(NSApplication.hide(_:)), "h"),
       item("Ocultar Outros", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
       .separator(),
-      item("Encerrar Brisa", #selector(NSApplication.terminate(_:)), "q"),
+      item("Encerrar Vido", #selector(NSApplication.terminate(_:)), "q"),
     ])
     menu("Editar", [
       item("Desfazer", Selector(("undo:")), "z"),

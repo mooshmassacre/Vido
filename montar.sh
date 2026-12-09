@@ -1,12 +1,12 @@
 #!/bin/zsh
-# Monta o Brisa.app (Intel e Apple Silicon num app só, macOS 13 ou mais novo).
+# Monta o Vido.app (Intel e Apple Silicon num app só, macOS 13 ou mais novo).
 #   ./montar.sh             monta, instala em /Applications e abre
 #   ./montar.sh --sem-abrir monta e instala, sem abrir
-#   ./montar.sh --pacote    monta e gera dist/Brisa-<versão>.zip, sem instalar
+#   ./montar.sh --pacote    monta e gera dist/Vido-<versão>.zip, sem instalar
 # Precisa das ferramentas de linha de comando do Xcode (xcode-select --install).
 set -e
 AQUI="$(cd "$(dirname "$0")" && pwd)"
-NOME="Brisa"
+NOME="Vido"
 VERSAO=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$AQUI/Info.plist")
 OBRA="$(mktemp -d)"
 APPB="$OBRA/$NOME.app"
@@ -34,7 +34,7 @@ for arq in arm64 x86_64; do
     "$OBRA"/fonte/*.swift -o "$OBRA/$NOME-$arq"
 done
 lipo -create "$OBRA/$NOME-arm64" "$OBRA/$NOME-x86_64" -output "$APPB/Contents/MacOS/$NOME"
-codesign --force --deep --sign - -i app.brisa.mac "$APPB" >/dev/null 2>&1
+codesign --force --deep --sign - -i app.vido.mac "$APPB" >/dev/null 2>&1
 
 if [[ "$1" == "--pacote" ]]; then
   mkdir -p "$AQUI/dist"

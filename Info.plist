@@ -7,13 +7,13 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>pt-BR</string>
 	<key>CFBundleDisplayName</key>
-	<string>Brisa</string>
+	<string>Vido</string>
 	<key>CFBundleExecutable</key>
-	<string>Brisa</string>
+	<string>Vido</string>
 	<key>CFBundleIconFile</key>
 	<string>icone</string>
 	<key>CFBundleIdentifier</key>
-	<string>app.brisa.mac</string>
+	<string>app.vido.mac</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>pt-BR</string>
@@ -21,13 +21,13 @@
 		<string>es</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>Brisa</string>
+	<string>Vido</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.3.1</string>
+	<string>1.4.0</string>
 	<key>CFBundleVersion</key>
-	<string>9</string>
+	<string>10</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.entertainment</string>
 	<key>LSMinimumSystemVersion</key>

@@ -433,7 +433,7 @@
   document.addEventListener('fullscreenchange', marcarTelaCheia);
   document.addEventListener('webkitfullscreenchange', marcarTelaCheia);
 
-  // ---------- idioma dos textos que o Brisa põe na página ----------
+  // ---------- idioma dos textos que o Vido põe na página ----------
   // O Swift entrega TELA_TEXTOS (Textos.swift) no idioma escolhido; telaIdioma() troca na hora.
   let textos = (typeof TELA_TEXTOS === 'object' && TELA_TEXTOS) || {};
   function aplicarTextos() {
@@ -478,7 +478,7 @@
   }
   function medirMbps() {
     const doPlayer = mbpsDoPlayer();
-    if (doPlayer) { try { sessionStorage.setItem('brisa-mbps', String(Math.round(doPlayer))); } catch (e) {} return doPlayer; }
+    if (doPlayer) { try { sessionStorage.setItem('vido-mbps', String(Math.round(doPlayer))); } catch (e) {} return doPlayer; }
     const amostras = performance.getEntriesByType('resource')
       .filter((r) => r.name.indexOf('googlevideo.com/videoplayback') !== -1 && r.transferSize > 300000 && r.responseEnd > r.responseStart)
       .slice(-12)
@@ -487,10 +487,10 @@
     amostras.sort((x, y) => x - y);
     // percentil 75: o começo da conexão (TCP ainda acelerando) puxa a média pra baixo
     const mbps = amostras[Math.floor(amostras.length * 0.75)];
-    try { sessionStorage.setItem('brisa-mbps', String(Math.round(mbps))); } catch (e) {}
+    try { sessionStorage.setItem('vido-mbps', String(Math.round(mbps))); } catch (e) {}
     return mbps;
   }
-  function ultimaMedida() { try { const v = +sessionStorage.getItem('brisa-mbps'); return v > 0 ? v : null; } catch (e) { return null; } }
+  function ultimaMedida() { try { const v = +sessionStorage.getItem('vido-mbps'); return v > 0 ? v : null; } catch (e) { return null; } }
   performance.setResourceTimingBufferSize && performance.setResourceTimingBufferSize(1000);
 
   function qualidadeMaxima() {
