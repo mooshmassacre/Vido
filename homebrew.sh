@@ -17,6 +17,6 @@ RECEITA="$TAP/Casks/vido.rb"
 sed -i '' -E "s/^  version \".*\"/  version \"$VERSAO\"/; s/^  sha256 \".*\"/  sha256 \"$AQUI_SHA\"/" "$RECEITA"
 cd "$TAP"
 if git diff --quiet; then echo "A receita já está na versão $VERSAO."; exit 0; fi
-git commit -q -am "Vido $VERSAO" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -q -am "Vido $VERSAO"
 git push -q
 echo "Receita do Homebrew atualizada pra $VERSAO."
