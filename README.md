@@ -19,10 +19,12 @@
 Um app nativo do macOS que abre o YouTube numa janela limpa: **sem anúncios**, começando pelo feed das suas inscrições, sem Shorts.
 
 - **Sem anúncios** — removidos antes do vídeo tocar
-- **Picture-in-Picture** — ⌘P
+- **Pula merchan** — trechos de patrocínio marcados no [SponsorBlock](https://sponsor.ajay.app)
+- **Player na janela inteira**, na proporção do vídeo
+- **Picture-in-Picture** — ⌘P, ou sozinho ao trocar de app
 - **Qualidade máxima** automática em conexões rápidas
 - **Sem Shorts**, feed das inscrições primeiro
-- **Modo cinema** e aba do **YouTube Music**
+- Aba do **YouTube Music**
 
 ## Instalar
 
@@ -37,9 +39,11 @@ macOS 13+ · Apple Silicon e Intel.
 | Atalho | Ação |
 |---|---|
 | ⌘P | Picture-in-Picture |
-| ⌘⇧C | Modo cinema |
+| ⌘L | Curtir / descurtir o vídeo |
+| Esc | Sair do vídeo |
 | ⌘1 – ⌘7 | Abas |
 | ⌘F | Busca |
+| ⌘R | Recarregar |
 | ⌘+ ⌘− ⌘0 | Zoom da interface |
 | ⌃⌘F | Tela cheia |
 
@@ -63,4 +67,4 @@ Começou como um fork do [Brisa](https://github.com/pinhoco/Brisa), de pinhoco. 
 
 ---
 
-**English** — Vido is a native, minimal macOS app for watching YouTube without ads: it blocks ads, opens on your Subscriptions feed, hides Shorts, and supports Picture-in-Picture (⌘P) plus max quality on fast connections. Download from [Releases](https://github.com/mooshmassacre/Vido/releases/latest). macOS 13+, Apple Silicon and Intel. MIT.
+**English** — Vido is a native, minimal macOS app for watching YouTube without ads: it blocks ads, opens on your Subscriptions feed, hides Shorts, and skips sponsor segments, supports Picture-in-Picture (⌘P) and like/unlike (⌘L), plus max quality on fast connections. Download from [Releases](https://github.com/mooshmassacre/Vido/releases/latest). macOS 13+, Apple Silicon and Intel. MIT.

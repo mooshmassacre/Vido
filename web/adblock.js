@@ -18,12 +18,14 @@
     const limparAds = (raiz, nivel) => {
       if (!raiz || typeof raiz !== 'object' || (nivel || 0) > 6) return raiz;
       try {
+        if (Array.isArray(raiz)) { raiz.forEach((x) => limparAds(x, (nivel || 0) + 1)); return raiz; }
         for (let i = 0; i < CAMPOS_AD.length; i++) delete raiz[CAMPOS_AD[i]];
         if (raiz.playerResponse) limparAds(raiz.playerResponse, (nivel || 0) + 1);
         if (raiz.playerConfig) limparAds(raiz.playerConfig, (nivel || 0) + 1);
       } catch (e) {}
       return raiz;
     };
+    const ehRespostaDoPlayer = (u) => u.indexOf('/youtubei/v1/player') !== -1 || u.indexOf('/youtubei/v1/get_watch') !== -1;
     // carga inicial: ytInitialPlayerResponse = {...}
     let valorInicial;
     try {
@@ -39,7 +41,7 @@
       window.fetch = function(...args) {
         const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
         const p = fetchOriginal.apply(this, args);
-        if (url.indexOf('/youtubei/v1/player') === -1) return p;
+        if (!ehRespostaDoPlayer(url)) return p;
         return p.then((resp) => resp.clone().json().then((j) => {
           limparAds(j, 0);
           const h = new Headers(resp.headers);
@@ -54,7 +56,7 @@
       const abrirOriginal = XHR.prototype.open;
       const enviarOriginal = XHR.prototype.send;
       XHR.prototype.open = function(m, u) {
-        this.__brisaPlayer = String(u).indexOf('/youtubei/v1/player') !== -1;
+        this.__brisaPlayer = ehRespostaDoPlayer(String(u));
         return abrirOriginal.apply(this, arguments);
       };
       XHR.prototype.send = function() {
@@ -108,15 +110,20 @@
   const AD_CSS = REGEX_ADS.map(s => s + '{display:none!important;visibility:hidden!important;opacity:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important}').join('\n')
     // reserva: se um anúncio escapar da limpeza da resposta, esconde o quadro dele
     // até o pulo acontecer (evita o "flash" do anúncio)
+    // Esconde o anúncio só enquanto o laço confirma que há anúncio (atributo brisa-anuncio),
+    // nunca pela classe .ad-showing sozinha: o YouTube deixa a classe grudada alguns segundos
+    // DEPOIS que o vídeo de verdade já começou, e era isso que prendia a tela no preto. Como o
+    // laço tira brisa-anuncio no instante em que o anúncio some (observer na classe do player),
+    // o vídeo aparece assim que começa, sem espera.
     + '\nhtml[brisa-anuncio] #movie_player video{opacity:0!important}'
-    // esconde o anúncio inteiro (vídeo, imagem, textos) no instante em que o player vira ad-showing,
-    // sem esperar o laço. opacity (e não display) pra o botão Pular continuar clicável pelo clique nativo.
-    // html[brisa-anuncio-mostrar] desliga isso se o anúncio não sair em 20 s (nunca fica tela preta).
-    + '\nhtml:not([brisa-anuncio-mostrar]) #movie_player.ad-showing video,'
-    + 'html:not([brisa-anuncio-mostrar]) #movie_player.ad-showing .ytp-ad-module,'
-    + 'html:not([brisa-anuncio-mostrar]) #movie_player.ad-showing [class*="ytp-ad-"],'
-    + 'html:not([brisa-anuncio-mostrar]) #movie_player.ad-showing [class*="ad-player-overlay"]{opacity:0!important}'
-    + '\nhtml:not([brisa-anuncio-mostrar]) #movie_player.ad-showing{background:#000!important}';
+    + '\nhtml[brisa-anuncio] #movie_player.ad-showing .ytp-ad-module,'
+    + 'html[brisa-anuncio] #movie_player.ad-showing [class*="ytp-ad-"],'
+    + 'html[brisa-anuncio] #movie_player.ad-showing [class*="ad-player-overlay"]{opacity:0!important}'
+    + '\nhtml[brisa-anuncio] #movie_player.ad-showing{background:#000!important}'
+    // muro "Ad blockers are not allowed": esconde o diálogo e o fundo escurecido antes de aparecer
+    + '\ntp-yt-paper-dialog:has(ytd-enforcement-message-view-model),'
+    + 'ytd-enforcement-message-view-model,'
+    + 'ytd-app:has(ytd-enforcement-message-view-model) tp-yt-iron-overlay-backdrop{display:none!important}';
   const estiloAd = document.createElement('style');
   estiloAd.id = 'brisa-ad-style';
   estiloAd.textContent = AD_CSS;
@@ -208,13 +215,7 @@
         // ad-showing fica grudada por alguns segundos.
         const anuncioNaTela = visivel('.ytp-ad-module') || visivel('.ytp-ad-player-overlay') || visivel('.ytp-skip-ad-button');
         if (!anuncioNaTela) { terminarAnuncio(v); return; }
-        if (!emAnuncio) { emAnuncio = true; inicioAnuncio = Date.now(); mudoAntes = v ? v.muted : false; }
-        // anúncio que não sai em 20 s: desiste de esconder, pra nunca ficar tela preta
-        if (Date.now() - inicioAnuncio > 20000) {
-          document.documentElement.removeAttribute('brisa-anuncio');
-          document.documentElement.setAttribute('brisa-anuncio-mostrar', '');
-        } else document.documentElement.setAttribute('brisa-anuncio', '');
-        // click ainda ajuda em anúncios de sobreposição; o pulo real é o seek
+        // o clique no Pular ajuda em qualquer anúncio (overlay ou vídeo)
         const botaoSkip = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button, #skip-ad-button');
         if (botaoSkip) {
           try { botaoSkip.click(); } catch (e) {}
@@ -226,13 +227,31 @@
             try { window.webkit.messageHandlers.tela.postMessage({ acao: 'clicar', x: r.left + r.width / 2, y: r.top + r.height / 2 }); } catch (e) {}
           }
         }
-        if (!v) return;
-        // sem som de anúncio, e acelerado caso o seek não funcione (anúncio longo, sem duração)
+        // Só escurece e pula um anúncio em VÍDEO de duração plausível (anúncios são curtos).
+        // Se v.duration já é a do vídeo principal (longo), a classe ad-showing só ficou grudada
+        // depois do anúncio: NÃO mexe — senão buscávamos o vídeo de verdade pro fim (o bug do
+        // 15:35/15:35) e a tela ficava no preto até o timeout. Deixa o conteúdo tocar.
+        let duracaoDoVideo = 0;
+        try { duracaoDoVideo = Number(player.getPlayerResponse().videoDetails.lengthSeconds) || 0; } catch (e) {}
+        const ehOVideo = v && isFinite(v.duration) && (v.duration >= 300 || (duracaoDoVideo > 0 && Math.abs(v.duration - duracaoDoVideo) < 2));
+        if (!v || ehOVideo) { terminarAnuncio(v); return; }
+        // anúncio ainda carregando (sem duração): já esconde, senão os primeiros quadros piscam
+        if (!(isFinite(v.duration) && v.duration > 0)) {
+          if (!emAnuncio) { emAnuncio = true; inicioAnuncio = Date.now(); mudoAntes = v.muted; }
+          if (Date.now() - inicioAnuncio < 8000) document.documentElement.setAttribute('brisa-anuncio', '');
+          v.muted = true;
+          return;
+        }
+        if (!emAnuncio) { emAnuncio = true; inicioAnuncio = Date.now(); mudoAntes = v.muted; }
+        // anúncio que não sai em 8 s: desiste de esconder, pra nunca ficar muito tempo no preto
+        if (Date.now() - inicioAnuncio > 8000) {
+          document.documentElement.removeAttribute('brisa-anuncio');
+          document.documentElement.setAttribute('brisa-anuncio-mostrar', '');
+        } else document.documentElement.setAttribute('brisa-anuncio', '');
+        // sem som de anúncio, e acelerado caso o seek não funcione (anúncio sem duração)
         v.muted = true;
         if (v.playbackRate < 16) { try { v.playbackRate = 16; } catch (e) {} }
-        if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) {
-          v.currentTime = Math.max(0, v.duration - 0.15);
-        }
+        if (v.currentTime < v.duration - 0.2) v.currentTime = Math.max(0, v.duration - 0.15);
       } catch (e) {}
     };
     setInterval(verificar, 250);
@@ -286,6 +305,46 @@
   // Esconder iframes de ad
   document.querySelectorAll('iframe[src*="ads"], iframe[src*="doubleclick"], iframe[src*="googleads"]').forEach(f => f.remove());
 
+  // === 6b. SponsorBlock: pular merchan gravado pelo próprio criador ===
+  // Os trechos vêm do app (o Swift busca em sponsor.ajay.app; a página não pode, por CSP).
+  // Guardamos por videoID e, enquanto o vídeo toca, pulamos pro fim de cada trecho marcado.
+  (() => {
+    const idDoVideo = () => {
+      const m = location.href.match(/[?&]v=([A-Za-z0-9_-]{11})/);
+      if (m) return m[1];
+      const s = location.pathname.match(/^\/shorts\/([A-Za-z0-9_-]{11})/);
+      return s ? s[1] : '';
+    };
+    const trechosPorId = {};
+    let idAtual = '', pedido = '';
+    // o app devolve os trechos [ [início, fim], ... ] em segundos
+    window.__brisaSponsor = (id, trechos) => {
+      if (Array.isArray(trechos)) trechosPorId[id] = trechos.slice().sort((a, b) => a[0] - b[0]);
+    };
+    const pedir = () => {
+      const id = idDoVideo();
+      if (!id || id === pedido || trechosPorId[id]) return;
+      pedido = id;
+      try { window.webkit.messageHandlers.tela.postMessage({ acao: 'sponsor', id: id }); } catch (e) {}
+    };
+    const vigiar = () => {
+      const id = idDoVideo();
+      if (id !== idAtual) { idAtual = id; pedir(); }
+      const trechos = trechosPorId[id];
+      if (!trechos) return;
+      const v = document.querySelector('#movie_player video.html5-main-video') || document.querySelector('video');
+      if (!v || v.paused) return;
+      const t = v.currentTime;
+      for (let i = 0; i < trechos.length; i++) {
+        const ini = trechos[i][0], fim = trechos[i][1];
+        if (t >= ini - 0.2 && t < fim - 0.3) { try { v.currentTime = fim; } catch (e) {} break; }
+      }
+    };
+    setInterval(vigiar, 300);
+    window.addEventListener('yt-navigate-finish', pedir);
+    pedir();
+  })();
+
   // === 7. Forçar cookie html5 (o YouTube pode tentar desligar) ===
   // O cookie html5=1 garante que o player HTML5 seja sempre usado
   document.cookie = 'html5=1; domain=.youtube.com; path=/; max-age=31536000; secure';
@@ -293,6 +352,26 @@
   document.cookie = 'ytd_block_ads=1; domain=.youtube.com; path=/; max-age=31536000; secure';
   // Cookie para desabilitar ads personalizados
   document.cookie = 'ADBLOCK=1; domain=.youtube.com; path=/; max-age=31536000; secure';
+
+  // === 7b. Muro anti-adblock ("Ad blockers are not allowed on YouTube") ===
+  // O YouTube detecta o bloqueio e abre um diálogo que pausa/para o vídeo. O CSS já esconde o
+  // diálogo; aqui removemos o modal, o fundo e a trava de rolagem, e retomamos o vídeo.
+  function removerMuro() {
+    const muro = document.querySelector('ytd-enforcement-message-view-model');
+    if (!muro) return;
+    try { (muro.closest('tp-yt-paper-dialog') || muro).remove(); } catch (e) {}
+    document.querySelectorAll('tp-yt-iron-overlay-backdrop').forEach((b) => { try { b.remove(); } catch (e) {} });
+    document.documentElement.style.removeProperty('overflow');
+    if (document.body) document.body.style.removeProperty('overflow');
+    // o YouTube pausa/para o player ao mostrar o muro: retoma
+    const p = document.getElementById('movie_player');
+    try { if (p && p.playVideo) p.playVideo(); } catch (e) {}
+    const v = document.querySelector('#movie_player video');
+    try { if (v && v.paused) v.play().catch(() => {}); } catch (e) {}
+  }
+  removerMuro();
+  setInterval(removerMuro, 500);
+  new MutationObserver(removerMuro).observe(document.documentElement, { childList: true, subtree: true });
 
   // === 8. (?html5=1) já é injetado pelo main.swift no documentEnd ===
 

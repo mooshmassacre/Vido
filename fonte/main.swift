@@ -60,7 +60,7 @@ func textoJS(_ s: String) -> String {
   return String(a.dropFirst().dropLast())
 }
 
-// faixa invisível no topo pra arrastar a janela quando a barra some (modo cinema);
+// faixa invisível no topo pra arrastar a janela quando a barra some (modo preenchendo);
 // clique duplo nela faz o zoom, como na barra de título normal
 final class Alca: NSView {
   var aoMexer: (() -> Void)?
@@ -76,6 +76,24 @@ final class Alca: NSView {
   override func mouseEntered(with e: NSEvent) { aoMexer?() }
 }
 
+// botão de vidro com realce suave no hover (como os controles liquid glass)
+final class VidroBotao: NSVisualEffectView {
+  override func updateTrackingAreas() {
+    trackingAreas.forEach(removeTrackingArea)
+    addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+  }
+  private func realce(_ dentro: Bool) {
+    NSAnimationContext.runAnimationGroup { ctx in
+      ctx.duration = 0.18
+      ctx.allowsImplicitAnimation = true
+      layer?.backgroundColor = NSColor.white.withAlphaComponent(dentro ? 0.14 : 0).cgColor
+      layer?.borderColor = NSColor.white.withAlphaComponent(dentro ? 0.22 : 0.10).cgColor
+    }
+  }
+  override func mouseEntered(with e: NSEvent) { realce(true) }
+  override func mouseExited(with e: NSEvent) { realce(false) }
+}
+
 final class Ponte: NSObject, WKScriptMessageHandler {
   weak var dono: Janela?
   func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) { dono?.recebeu(m.body, de: m.webView, doFramePrincipal: m.frameInfo.isMainFrame) }
@@ -88,7 +106,6 @@ extension NSToolbarItem.Identifier {
   static let conta = NSToolbarItem.Identifier("conta")
   static let tema = NSToolbarItem.Identifier("tema")
   static let pip = NSToolbarItem.Identifier("pip")
-  static let cinema = NSToolbarItem.Identifier("cinema")
 }
 
 final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate, NSSearchFieldDelegate {
@@ -113,13 +130,21 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   var busca: NSSearchToolbarItem?
   var botaoTema: NSToolbarItem?
   var botaoPIP: NSToolbarItem?
-  var botaoCinema: NSToolbarItem?
   var botaoConta: NSMenuToolbarItem?
   let menuConta = NSMenu()
   var fotoContaURL = ""
-  var cinema = false
+  var preenchendo = false
+  let proporcaoBase = NSSize(width: 16, height: 9)
+  var molduraNavegacao: NSRect?   // moldura da janela na navegação, pra restaurar ao sair do vídeo
+  var relogioBarra: Timer?        // some com a barra de novo no modo preencher
   let ponte = Ponte()
   let alca = Alca()
+  // botão flutuante (glass) no canto inferior direito da navegação: volta ao topo da página
+  let vidroTopo = VidroBotao()
+  let botaoTopo = NSButton()
+  var podeMostrarTopo = false   // só mostra o botão depois de rolar um pouco (avisado pelo tela.js)
+  var pipAutomatico = false   // o PiP atual foi aberto sozinho (ao trocar de app)
+  var pipEntrouEm: TimeInterval = 0   // quando entramos em PiP (pra ignorar o 'inline' transitório do minimizar)
 
   static func porScript(_ uc: WKUserContentController, claro: Bool) {
     uc.removeAllUserScripts()
@@ -210,7 +235,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     conteudo.add(ponte, name: "tela")
     web = Janela.novaPagina(conteudo)
 
-    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 810),
                      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                      backing: .buffered, defer: false)
     w.title = "Vido"
@@ -221,7 +246,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
 
     w.minSize = NSSize(width: 820, height: 560)
     // a página ocupa tudo; a alça fica por cima, no topo: o vazio da barra de vidro deixa o clique
-    // passar pra página, então sem ela não dá pra arrastar a janela (nem com a barra, nem no modo cinema)
+    // passar pra página, então sem ela não dá pra arrastar a janela (nem com a barra, nem no modo preenchendo)
     w.tabbingMode = .disallowed
     super.init(window: w)
     fundo.addSubview(alca)
@@ -229,6 +254,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     w.delegate = self
     if !w.setFrameUsingName("JanelaVido") { w.center() }
     w.setFrameAutosaveName("JanelaVido")
+    // janela sempre em 16:9 na navegação; ao assistir, adapta à proporção real do vídeo
+    aplicarProporcao(proporcaoBase, animar: false)
 
     let barra = NSToolbar(identifier: "barra")
     barra.delegate = self
@@ -238,16 +265,17 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     w.toolbar = barra
 
     ponte.dono = self
-    // mouse no topo só importa no modo cinema (mostra os controles), e no máximo a cada 0,15 s
-    var ultimoMexer = Date.distantPast
+    // mouse no topo, no modo preencher: revela a barra do Vido por uns segundos
     alca.aoMexer = { [weak self] in
-      guard let self = self, self.cinema, Date().timeIntervalSince(ultimoMexer) > 0.15 else { return }
-      ultimoMexer = Date()
-      self.web.evaluateJavaScript("window.telaMostrarControles && window.telaMostrarControles()")
+      guard let self = self, self.preenchendo else { return }
+      self.revelarBarra()
     }
     posicionarAlca()
+    montarBotaoTopo()
     prepararPagina(web)
     paginas[ABA_INICIAL] = web
+    _ = Janela.observarPIP
+    Janela.aoFecharPIP = { [weak self] in self?.voltarDoPIP() }
     mostrar(web)
     aplicarTemaNaJanela()
     avisarIdiomaAoYouTube { [weak self] in self?.web.load(URLRequest(url: INICIO)) }
@@ -359,7 +387,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
 
   // ---------- barra de ferramentas (o macOS 26 desenha cada grupo em vidro) ----------
   func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.navegar, .flexibleSpace, .secoes, .flexibleSpace, .pip, .cinema, .busca, .tema, .conta]
+    [.navegar, .flexibleSpace, .secoes, .flexibleSpace, .pip, .busca, .tema, .conta]
   }
   func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) }
 
@@ -396,6 +424,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       item.searchField.sendsWholeSearchString = true
       item.searchField.target = self
       item.searchField.action = #selector(buscou(_:))
+      item.searchField.delegate = self
       item.preferredWidthForSearchField = 260
       busca = item
       return item
@@ -412,20 +441,6 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
       item.action = #selector(alternarPIP)
       item.isBordered = true
       botaoPIP = item
-      item.isEnabled = web.url?.path == "/watch"
-      return item
-    case .cinema:
-      let item = NSToolbarItem(itemIdentifier: id)
-      item.label = tr("Modo cinema")
-      item.toolTip = tr("Modo cinema: só o vídeo na janela (⌘⇧C)")
-      let imgCinema = NSImage(systemSymbolName: "tv", accessibilityDescription: "Modo cinema") ?? NSImage()
-      imgCinema.isTemplate = true
-      item.image = imgCinema
-      item.target = self
-      item.action = #selector(alternarCinema)
-      item.isBordered = true
-      item.autovalidates = false
-      botaoCinema = item
       item.isEnabled = web.url?.path == "/watch"
       return item
     case .tema:
@@ -520,6 +535,10 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     rec.target = self; rec.state = semRecomendacoes ? .off : .on
     rec.image = NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: nil)
     m.addItem(rec)
+    let pipAuto = NSMenuItem(title: tr("PiP automático ao trocar de app"), action: #selector(alternarPIPAutomatico), keyEquivalent: "")
+    pipAuto.target = self; pipAuto.state = pipAutoLigado ? .on : .off
+    pipAuto.image = NSImage(systemSymbolName: "pip", accessibilityDescription: nil)
+    m.addItem(pipAuto)
     let zoom = NSMenuItem(title: String(format: tr("Tamanho: %d%%"), Int((web.pageZoom * 100).rounded())), action: nil, keyEquivalent: ""); zoom.isEnabled = false
     let mais = NSMenuItem(title: tr("Aumentar"), action: #selector(aumentarZoom), keyEquivalent: "")
     let menos = NSMenuItem(title: tr("Diminuir"), action: #selector(diminuirZoom), keyEquivalent: "")
@@ -596,8 +615,6 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     navegar.setToolTip(tr("Voltar"), forSegment: 0)
     navegar.setToolTip(tr("Avançar"), forSegment: 1)
     busca?.searchField.placeholderString = tr("Buscar no YouTube")
-    botaoCinema?.label = tr("Modo cinema")
-    botaoCinema?.toolTip = tr("Modo cinema: só o vídeo na janela (⌘⇧C)")
     botaoTema?.label = tr("Tema")
     botaoTema?.toolTip = tr("Alternar modo claro e escuro")
     botaoConta?.label = tr("Conta")
@@ -650,9 +667,51 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     }
   }
 
+  // ---------- SponsorBlock: pular merchan gravado pelo próprio criador ----------
+  // Busca os trechos marcados pela comunidade (sponsor.ajay.app) e devolve pra página,
+  // que pula cada trecho quando o vídeo chega nele. Feito no Swift porque o youtube.com
+  // bloquearia o fetch pra fora por CSP. Categorias: merchan (sponsor), autopromoção
+  // (selfpromo) e pedido de like/inscrição (interaction).
+  func pegarSponsor(id: String, para wv: WKWebView) {
+    guard id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else { return }
+    var c = URLComponents(string: "https://sponsor.ajay.app/api/skipSegments")!
+    c.queryItems = [
+      URLQueryItem(name: "videoID", value: id),
+      URLQueryItem(name: "category", value: "sponsor"),
+      URLQueryItem(name: "category", value: "selfpromo"),
+      URLQueryItem(name: "category", value: "interaction"),
+    ]
+    guard let u = c.url else { return }
+    var req = URLRequest(url: u)
+    req.setValue("Vido", forHTTPHeaderField: "User-Agent")
+    req.timeoutInterval = 8
+    URLSession.shared.dataTask(with: req) { [weak wv] d, resp, _ in
+      guard let d = d, (resp as? HTTPURLResponse)?.statusCode == 200,
+            let arr = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return }
+      // só os pares [início, fim] de cada trecho
+      let trechos: [[Double]] = arr.compactMap { item in
+        guard let seg = item["segment"] as? [Double], seg.count == 2, seg[1] > seg[0] else { return nil }
+        return seg
+      }
+      guard !trechos.isEmpty, let json = try? JSONSerialization.data(withJSONObject: trechos),
+            let s = String(data: json, encoding: .utf8) else { return }
+      DispatchQueue.main.async {
+        wv?.evaluateJavaScript("window.__brisaSponsor && window.__brisaSponsor(\(textoJS(id)), \(s))")
+      }
+    }.resume()
+  }
+
+  // ⌘L: clica no botão de curtir da própria página (de novo, desfaz) e mostra um aviso sobre o vídeo,
+  // já que no modo preencher o botão fica escondido
+  @objc func curtirVideo() {
+    web.callAsyncJavaScript("return window.telaCurtir ? window.telaCurtir(curtiu, desfez) : false",
+                            arguments: ["curtiu": tr("Curtido"), "desfez": tr("Curtida removida")], in: nil, in: .page) { _ in }
+  }
+
   // ---------- Picture-in-Picture: vídeo flutuante sobre as janelas ----------
   @objc func alternarPIP() {
-    guard web.url?.path == "/watch" else { return }
+    guard preenchendo || web.url?.path == "/watch" else { return }
+    pipAutomatico = false
     // evaluateJavaScript do WKWebView conta como gesto do usuário, então o WebKit aceita o pedido.
     // Prefere a API de apresentação do próprio WebKit (a padrão às vezes vem desligada no WKWebView)
     // e alterna: se já está flutuando, volta pra janela.
@@ -670,10 +729,81 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
         if(typeof v.requestPictureInPicture==='function'){v.requestPictureInPicture().catch(function(e){console.log('pip',e)});return 'entrou';}
         return 'sem-api';
       })()
-    """) { r, e in
-      let linha = "\(Date()) PIP: \(r ?? "nil") \(e.map { "\($0)" } ?? "")\n"
-      if let h = FileHandle(forWritingAtPath: "/tmp/vido-pip.log") { h.seekToEndOfFile(); h.write(linha.data(using: .utf8)!); h.closeFile() }
-      else { try? linha.write(toFile: "/tmp/vido-pip.log", atomically: true, encoding: .utf8) }
+    """) { [weak self] r, e in
+      // ao entrar em PiP, minimiza a janela principal (o vídeo fica flutuando sozinho); ao sair, restaura.
+      // o miniaturize vai com um atraso: a transição de PiP é assíncrona e, ao ativar, o WebKit traz
+      // a janela de origem pra frente — minimizar na hora era desfeito logo depois.
+      // minimiza ao entrar (vale pro botão e pro ⌘P, que chamam este mesmo método); restaura ao sair.
+      if let s = r as? String {
+        if s == "entrou" {
+          self?.pipEntrouEm = ProcessInfo.processInfo.systemUptime
+          self?.minimizarParaPIP()
+        } else if s == "saiu" {
+          self?.pipEntrouEm = 0
+          if self?.window?.isMiniaturized == true { self?.window?.deminiaturize(nil) }
+        }
+      }
+    }
+  }
+  // o botão de retornar da janelinha só pede pro WebKit fechar o PiP; ninguém desminimiza a janela de
+  // destino, então ele parecia não fazer nada. Aqui entramos nesse aviso (pipShouldClose:) e trazemos
+  // a janela de volta antes. É uma classe interna do WebKit: se sumir numa versão futura, só não age.
+  static var aoFecharPIP: (() -> Void)?
+  static let observarPIP: Void = {
+    let sel = NSSelectorFromString("pipShouldClose:")
+    guard let c = NSClassFromString("WebVideoPresentationInterfaceMacObjC"), let m = class_getInstanceMethod(c, sel) else { return }
+    typealias Original = @convention(c) (AnyObject, Selector, AnyObject) -> Bool
+    let original = unsafeBitCast(method_getImplementation(m), to: Original.self)
+    let novo: @convention(block) (AnyObject, AnyObject) -> Bool = { eu, pip in
+      Janela.aoFecharPIP?()
+      return original(eu, sel, pip)
+    }
+    method_setImplementation(m, imp_implementationWithBlock(novo))
+  }()
+  func voltarDoPIP() {
+    pipEntrouEm = 0
+    pipAutomatico = false
+    NSApp.activate(ignoringOtherApps: true)
+    if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+    window?.makeKeyAndOrderFront(nil)
+  }
+
+  // ---------- PiP automático ao trocar de app ----------
+  var pipAutoLigado: Bool { UserDefaults.standard.object(forKey: "pipAutomatico") as? Bool ?? true }
+  @objc func alternarPIPAutomatico() { UserDefaults.standard.set(!pipAutoLigado, forKey: "pipAutomatico") }
+  // saiu do app com um vídeo tocando: ele passa a flutuar (só se estiver tocando e ainda não flutuando)
+  func pipAoSairDoApp() {
+    guard pipAutoLigado, preenchendo, let w = window, w.isVisible, !w.isMiniaturized, !w.styleMask.contains(.fullScreen) else { return }
+    web.evaluateJavaScript("""
+      (function(){
+        var v=document.querySelector('#movie_player video.html5-main-video');
+        if(!v||v.paused||v.ended||typeof v.webkitSetPresentationMode!=='function')return false;
+        if(v.webkitPresentationMode==='picture-in-picture')return false;
+        v.removeAttribute('disablepictureinpicture'); v.disablePictureInPicture=false;
+        v.webkitSetPresentationMode('picture-in-picture'); return true;
+      })()
+    """) { [weak self] r, _ in
+      guard let self = self, (r as? Bool) == true else { return }
+      self.pipAutomatico = true
+      self.pipEntrouEm = ProcessInfo.processInfo.systemUptime
+      self.minimizarParaPIP()
+    }
+  }
+  // voltou pro app: o que foi aberto sozinho também fecha sozinho
+  func fimDoPIPAutomatico() {
+    guard pipAutomatico else { return }
+    pipAutomatico = false
+    pipEntrouEm = 0
+    if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+    web.evaluateJavaScript("(function(){var v=document.querySelector('#movie_player video.html5-main-video');if(v&&v.webkitPresentationMode==='picture-in-picture')v.webkitSetPresentationMode('inline')})()")
+  }
+
+  // tenta minimizar e confere: durante a animação de entrada do PiP o sistema pode ignorar o pedido
+  func minimizarParaPIP(tentativa: Int = 1) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+      guard let self = self, let w = self.window, self.pipEntrouEm > 0, !w.isMiniaturized else { return }
+      w.miniaturize(nil)
+      if tentativa < 4 { self.minimizarParaPIP(tentativa: tentativa + 1) }
     }
   }
 
@@ -693,46 +823,175 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     }
   }
 
-  // ---------- modo cinema: só o vídeo na janela ----------
-  @objc func alternarCinema() { cinema ? sairCinema() : entrarCinema() }
-  func entrarCinema() {
-    guard web.url?.path == "/watch", let w = window else { return }
+  // ---------- preencher a janela: o player ocupa tudo, com os controles nativos do YouTube ----------
+  // Automático ao abrir um vídeo (marcarSecao); desliga ao sair do /watch.
+  // garante que o preencher engate: o primeiro telaPreencher às vezes pega a página antes do
+  // pathname virar /watch (a SPA do YouTube ainda não assentou) e volta false, deixando o "meio
+  // termo" (barra visível, player sem preencher). Aqui tentamos de novo por ~2,5 s, só enquanto
+  // a página ainda é um vídeo, até engatar.
+  func garantirPreencher(tentativa: Int = 0) {
+    guard !preenchendo, tentativa < 6 else { return }
+    entrarPreencher()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+      guard let self = self, !self.preenchendo else { return }
+      self.web.evaluateJavaScript("location.pathname === '/watch'") { [weak self] r, _ in
+        if (r as? Bool) == true { self?.garantirPreencher(tentativa: tentativa + 1) }
+      }
+    }
+  }
+  func entrarPreencher() {
+    guard let w = window, !preenchendo else { return }
     let pagina = web
-    pagina.evaluateJavaScript("window.telaCinema ? window.telaCinema(true) : false") { [weak self] r, _ in
+    // telaPreencher(true) só liga se a página estiver mesmo num vídeo (location.pathname === '/watch'),
+    // então não dependemos do web.url do WKWebView (que fica desatualizado na navegação interna).
+    pagina.evaluateJavaScript("window.telaPreencher ? window.telaPreencher(true) : false") { [weak self] r, _ in
       guard let self = self, (r as? Bool) == true else { return }
       // trocou de aba enquanto a página respondia: desfaz lá e não esconde a barra na aba nova
-      guard pagina === self.web else { pagina.evaluateJavaScript("window.telaCinema && window.telaCinema(false)"); return }
-      self.cinema = true
+      guard pagina === self.web else { pagina.evaluateJavaScript("window.telaPreencher && window.telaPreencher(false)"); return }
+      self.preenchendo = true
+      self.molduraNavegacao = w.frame
       w.toolbar?.isVisible = false
+      self.botoesDaJanela(ver: false)
       self.posicionarAlca()
       self.avisarAlturaDaBarra(forcar: true)
       self.reavisarLayout()
+      self.ajustarProporcaoAoVideo()
+      self.atualizarBotaoTopo()
       w.makeFirstResponder(self.web)
     }
   }
-  func sairCinema() {
-    cinema = false
+  func sairPreencher() {
+    preenchendo = false
+    relogioBarra?.invalidate()
     window?.toolbar?.isVisible = true
     posicionarAlca()
     botoesDaJanela(ver: true)
-    web.evaluateJavaScript("window.telaCinema && window.telaCinema(false)")
+    web.evaluateJavaScript("window.telaPreencher && window.telaPreencher(false)")
+    // janela volta pra 16:9, restaurando a moldura de navegação (se houver)
+    if let w = window {
+      w.aspectRatio = proporcaoBase
+      if let f = molduraNavegacao { w.setFrame(f, display: true, animate: true) }
+      else { aplicarProporcao(proporcaoBase, animar: true) }
+    }
+    molduraNavegacao = nil
+    podeMostrarTopo = false   // reaparece só quando o tela.js avisar que rolou (restaura rolagem dispara isso)
+    atualizarBotaoTopo()
     avisarAlturaDaBarra(forcar: true)
     reavisarLayout()
   }
+  // trava a janela numa proporção e ajusta a moldura (mantém a largura e a borda de cima; cabe na tela)
+  func aplicarProporcao(_ r: NSSize, animar: Bool) {
+    guard let w = window, r.width > 0, r.height > 0 else { return }
+    w.aspectRatio = r
+    var f = w.frame
+    let h = (f.width * r.height / r.width).rounded()
+    f.origin.y += f.height - h
+    f.size.height = h
+    if let vis = w.screen?.visibleFrame {
+      if f.size.height > vis.height {
+        f.size.height = vis.height
+        f.size.width = (vis.height * r.width / r.height).rounded()
+      }
+      f.origin.x = max(vis.minX, min(f.origin.x, vis.maxX - f.size.width))
+      f.origin.y = max(vis.minY, min(f.origin.y, vis.maxY - f.size.height))
+    }
+    w.setFrame(f, display: true, animate: animar)
+  }
+  // lê a proporção real do vídeo e adapta a janela (tenta algumas vezes até o player montar)
+  func ajustarProporcaoAoVideo() {
+    for atraso in [0.2, 0.7, 1.6] {
+      DispatchQueue.main.asyncAfter(deadline: .now() + atraso) { [weak self] in
+        guard let self = self, self.preenchendo else { return }
+        self.web.evaluateJavaScript("window.telaProporcaoVideo ? window.telaProporcaoVideo() : null") { r, _ in
+          guard let a = r as? [Double], a.count == 2, a[0] > 0, a[1] > 0 else { return }
+          self.aplicarProporcao(NSSize(width: a[0], height: a[1]), animar: true)
+        }
+      }
+    }
+  }
+  // mexer o mouse no topo mostra a barra do Vido por uns segundos (pra voltar/navegar sem sair do vídeo)
+  func revelarBarra() {
+    guard preenchendo, let w = window else { return }
+    w.toolbar?.isVisible = true
+    botoesDaJanela(ver: true)
+    posicionarAlca()
+    relogioBarra?.invalidate()
+    let t = Timer(timeInterval: 2.6, repeats: false) { [weak self] _ in
+      guard let self = self, self.preenchendo else { return }
+      self.window?.toolbar?.isVisible = false
+      self.botoesDaJanela(ver: false)
+      self.posicionarAlca()
+    }
+    RunLoop.main.add(t, forMode: .common)
+    relogioBarra = t
+  }
   func posicionarAlca() {
     guard let w = window, let v = w.contentView else { return }
-    let altura = cinema ? 38 : max(38, alturaDaBarra())
+    let altura = preenchendo ? 38 : max(38, alturaDaBarra())
     alca.frame = NSRect(x: 0, y: v.bounds.height - altura, width: v.bounds.width, height: altura)
     alca.autoresizingMask = [.width, .minYMargin]
     ajustarMolduraDaMusica()
   }
+  // ---------- botão glass "voltar ao topo" (canto inferior direito, só na navegação) ----------
+  func montarBotaoTopo() {
+    let lado: CGFloat = 38
+    vidroTopo.material = .hudWindow
+    vidroTopo.blendingMode = .withinWindow
+    vidroTopo.state = .active
+    vidroTopo.wantsLayer = true
+    vidroTopo.layer?.cornerRadius = lado / 2
+    vidroTopo.layer?.masksToBounds = true
+    vidroTopo.layer?.borderWidth = 1
+    vidroTopo.layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
+    let img = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: "Voltar ao topo")
+    img?.isTemplate = true
+    botaoTopo.image = img
+    botaoTopo.imagePosition = .imageOnly
+    botaoTopo.isBordered = false
+    botaoTopo.bezelStyle = .regularSquare
+    botaoTopo.title = ""
+    botaoTopo.target = self
+    botaoTopo.action = #selector(rolarAoTopo)
+    botaoTopo.toolTip = tr("Voltar ao topo")
+    botaoTopo.translatesAutoresizingMaskIntoConstraints = false
+    vidroTopo.addSubview(botaoTopo)
+    NSLayoutConstraint.activate([
+      botaoTopo.leadingAnchor.constraint(equalTo: vidroTopo.leadingAnchor),
+      botaoTopo.trailingAnchor.constraint(equalTo: vidroTopo.trailingAnchor),
+      botaoTopo.topAnchor.constraint(equalTo: vidroTopo.topAnchor),
+      botaoTopo.bottomAnchor.constraint(equalTo: vidroTopo.bottomAnchor),
+    ])
+    fundo.addSubview(vidroTopo, positioned: .above, relativeTo: alca)
+    posicionarBotaoTopo()
+    atualizarBotaoTopo()
+  }
+  func posicionarBotaoTopo() {
+    guard let v = window?.contentView else { return }
+    let lado: CGFloat = 38, pad: CGFloat = 36
+    vidroTopo.frame = NSRect(x: v.bounds.width - lado - pad, y: pad, width: lado, height: lado)
+    vidroTopo.autoresizingMask = [.minXMargin, .maxYMargin]
+  }
+  // só aparece nas páginas de navegação (não no vídeo/preencher, nem na aba Música) e após rolar um pouco
+  func atualizarBotaoTopo() {
+    let mostrar = !(preenchendo || paginaDaMusica(web) || !podeMostrarTopo)
+    vidroTopo.isHidden = !mostrar
+    // a WKWebView da página é recolocada a cada troca de aba e compõe numa camada remota que
+    // pode cobrir o botão (fica inclicável / se mistura com o vídeo). Enquanto visível, garante
+    // que o vidro fique na frente de tudo no fundo.
+    if mostrar, fundo.subviews.last !== vidroTopo { fundo.addSubview(vidroTopo) }
+  }
+  @objc func rolarAoTopo() {
+    web.evaluateJavaScript("window.scrollTo({ top: 0, behavior: 'smooth' })")
+  }
+  // some com os botões usando 0.011 e não 0: com alpha 0 o macOS trata a janela como não
+  // minimizável (⌘M e o minimizar do PiP paravam de funcionar no modo preencher)
   func botoesDaJanela(ver: Bool) {
     for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
       guard let v = window?.standardWindowButton(b) else { continue }
-      NSAnimationContext.runAnimationGroup { c in c.duration = 0.3; v.animator().alphaValue = ver ? 1 : 0 }
+      NSAnimationContext.runAnimationGroup { c in c.duration = 0.3; v.animator().alphaValue = ver ? 1 : 0.011 }
     }
   }
-  // avisos da página (tela.js): sair do cinema, tela cheia, mostrar/esconder controles
+  // avisos da página: proporção do vídeo (tela.js), clique nativo pro Pular do anúncio (adblock.js), diagnóstico
   func recebeu(_ corpo: Any, de origem: WKWebView?, doFramePrincipal: Bool = true) {
     guard origem == nil || origem === web else { return }
     // a ponte "tela" é exposta a todos os frames da webview; os scripts do Vido só
@@ -740,14 +999,33 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     guard doFramePrincipal else { return }
     guard let d = corpo as? [String: Any], let acao = d["acao"] as? String else { return }
     switch acao {
-    case "sairCinema": if cinema { sairCinema() }
-    // Esc no cinema: sai só da tela cheia (se estiver), o cinema continua
-    case "escCinema": if let w = window, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
-    case "telaCheia": window?.toggleFullScreen(nil)
     // clique nativo (isTrusted) pedido pela página: o botão Pular do anúncio ignora clique de script
     case "clicar":
       if let x = d["x"] as? Double, let y = d["y"] as? Double { cliqueNativo(x: x, y: y) }
-    case "controles": if cinema { botoesDaJanela(ver: (d["ver"] as? Bool) ?? true) }
+    // o YouTube avisa quando troca de página (vale pra navegação interna e recarga):
+    // num vídeo, preenche a janela (estilo embed); fora dele, volta pra navegação 16:9.
+    case "abriuVideo": garantirPreencher()
+    case "saiuVideo": if preenchendo { sairPreencher() }
+    case "botaoTopo": podeMostrarTopo = (d["mostrar"] as? Bool) ?? false; atualizarBotaoTopo()
+    // a página pede os trechos de merchan (SponsorBlock) de um vídeo; o app busca (sem a trava de CSP
+    // do youtube.com) e devolve os trechos pra página pular, como o SmartTube faz.
+    case "sponsor": if let id = d["id"] as? String { pegarSponsor(id: id, para: web) }
+    // o PiP mudou de estado pela própria janela flutuante: ao sair (inline), restaura a janela minimizada
+    case "voltarInicio": if preenchendo { voltarAoInicioDaAba(web, abaAtual) }
+    case "pip":
+      let modo = d["modo"] as? String ?? ""
+      // o minimizar é feito no alternarPIP (botão/⌘P). Aqui só tratamos a SAÍDA do PiP pelo próprio
+      // player flutuante (retornar ou fechar): restaura a janela. O >1.5s ignora o 'inline' transitório
+      // que o próprio minimizar dispara logo depois de entrar.
+      if modo == "inline", let w = window, w.isMiniaturized,
+         ProcessInfo.processInfo.systemUptime - pipEntrouEm > 1.5 {
+        pipEntrouEm = 0
+        w.deminiaturize(nil)
+      }
+    case "proporcao":
+      if preenchendo, let wv = d["w"] as? Double, let hv = d["h"] as? Double, wv > 0, hv > 0 {
+        aplicarProporcao(NSSize(width: wv, height: hv), animar: true)
+      }
     case "diag":
       guard UserDefaults.standard.bool(forKey: "diagnostico") else { break }
       let caminho = URL(fileURLWithPath: "/tmp/vido-diag.jsonl")
@@ -763,7 +1041,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
           "janela": NSStringFromRect(w.frame),
           "conteudo": NSStringFromRect(w.contentLayoutRect),
           "barra": w.toolbar?.isVisible == true,
-          "cinema": cinema,
+          "preenchendo": preenchendo,
           "zoom": web.pageZoom,
         ] as [String: Any]
       }
@@ -815,9 +1093,10 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   func marcarSecao() {
     guard let u = web.url else { return }
     botaoPIP?.isEnabled = u.path == "/watch"
-    botaoCinema?.isEnabled = u.path == "/watch"
-    if cinema && u.path != "/watch" { sairCinema() }
-    secoes.selectedSegment = secoesAbertas ? (abasVisiveis.firstIndex(where: { $0.caminho == abaAtual }) ?? -1) : 0
+    // o preencher (estilo embed) é ligado/desligado pelo evento da página (recebeu: abriuVideo/saiuVideo),
+    // não pela URL do WKWebView — na navegação interna do YouTube ela fica desatualizada.
+    // recolhido ("Menu"): sem seleção (-1), pra não desenhar o realce arredondado dentro do vidro
+    secoes.selectedSegment = secoesAbertas ? (abasVisiveis.firstIndex(where: { $0.caminho == abaAtual }) ?? -1) : -1
   }
 
   // ---------- ações ----------
@@ -842,8 +1121,10 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   // cada aba tem a própria página: trocar de aba só mostra a página dela (já carregada, se pré-carregada).
   // Clicar na aba em que já está volta pra página inicial dela, por dentro do site (telaNavegar no tela.js).
   func navegarAba(_ caminho: String) {
-    if cinema { sairCinema() }
+    // mesma aba: volta por dentro do site. Se estava num vídeo (preenchendo), NÃO sai do preencher agora —
+    // navega primeiro e deixa o evento saiuVideo (quando a home aparece) desligar, pra não piscar o vídeo retraído.
     if caminho == abaAtual { voltarAoInicioDaAba(web, caminho); return }
+    if preenchendo { sairPreencher() }
     if abaAtual != ABA_MUSICA { pausarVideos(web) }
     let v = paginas[caminho] ?? criarPagina(caminho)
     if caidas.remove(ObjectIdentifier(v)) != nil { v.reload() }
@@ -853,6 +1134,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     aplicarTemaNaJanela()
     atualizarSetas()
     marcarSecao()
+    podeMostrarTopo = false   // nova aba: esconde até o tela.js avisar que rolou
+    atualizarBotaoTopo()
     avisarAlturaDaBarra(forcar: true, em: v)
     window?.makeFirstResponder(v)
   }
@@ -1006,6 +1289,15 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     abrir(abaAtual == ABA_MUSICA ? ABA_MUSICA + "search?q=" + termo : SITE + "/results?search_query=" + termo)
     window?.makeFirstResponder(web)
   }
+  // o Enter no campo de busca disparava o som de erro: o editor de campo passava o insertNewline
+  // adiante sem ninguém tratar. Aqui consumimos o Enter (fazemos a busca e devolvemos true), sem beep.
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy comando: Selector) -> Bool {
+    if comando == #selector(NSResponder.insertNewline(_:)), let b = busca {
+      buscou(b.searchField)
+      return true
+    }
+    return false
+  }
   @objc func focarBusca() {
     guard let b = busca else { return }
     b.beginSearchInteraction()
@@ -1037,7 +1329,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     }
     ajustarMolduraDaMusica()
   }
-  // reavisa depois que a janela termina de se ajeitar (fullscreen/cinema mexem no toolbar)
+  // reavisa depois que a janela termina de se ajeitar (fullscreen/preenchendo mexem no toolbar)
   func reavisarLayout() {
     for atraso in [0.15, 0.6] {
       DispatchQueue.main.asyncAfter(deadline: .now() + atraso) { [weak self] in
@@ -1079,8 +1371,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   }
   func windowDidEnterFullScreen(_ n: Notification) { avisarAlturaDaBarra(forcar: true); posicionarAlca(); reenquadrarPaginas(); reavisarLayout() }
   func windowDidExitFullScreen(_ n: Notification) {
-    // no cinema a barra continua escondida depois de sair da tela cheia
-    if cinema { window?.toolbar?.isVisible = false; botoesDaJanela(ver: false) }
+    // no preenchendo a barra continua escondida depois de sair da tela cheia
+    if preenchendo { window?.toolbar?.isVisible = false; botoesDaJanela(ver: false) }
     avisarAlturaDaBarra(forcar: true); posicionarAlca(); reenquadrarPaginas(); reavisarLayout()
   }
 
@@ -1089,7 +1381,7 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
     avisarAlturaDaBarra(forcar: true, em: w)
     if w === web {
-      marcarSecao()
+      marcarSecao()   // se já estiver num vídeo, o preencher liga aqui (estilo embed)
       for t in [1.5, 5.0] { DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in self?.atualizarFotoConta() } }
     }
     // Inscrições terminou: começa a carregar as outras abas por trás
@@ -1215,6 +1507,8 @@ final class Delegado: NSObject, NSApplicationDelegate {
   func salvarCookies() {
     // WKWebView .default() já persiste cookies no disk
   }
+  func applicationDidResignActive(_ n: Notification) { janela?.pipAoSairDoApp() }
+  func applicationDidBecomeActive(_ n: Notification) { janela?.fimDoPIPAutomatico() }
   func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
   func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
     if !hasVisibleWindows { janela.showWindow(nil) }
@@ -1252,7 +1546,6 @@ final class Delegado: NSObject, NSApplicationDelegate {
       item("Selecionar Tudo", #selector(NSText.selectAll(_:)), "a"),
       .separator(),
       item("Buscar no YouTube", #selector(Janela.focarBusca), "f"),
-      item("Buscar no YouTube ", #selector(Janela.focarBusca), "l"),
     ])
     var ver: [NSMenuItem] = SECOES.enumerated().map { i, s in
       item(s.nome, #selector(Janela.irParaSecao(_:)), "\(i + 1)", tag: i)
@@ -1261,7 +1554,7 @@ final class Delegado: NSObject, NSApplicationDelegate {
     abas.submenu = janela.menuDeAbas()
     ver += [abas]
     ver += [.separator(), item("Picture-in-Picture", #selector(Janela.alternarPIP), "p", [.command], alvo: janela),
-            item("Modo Cinema", #selector(Janela.alternarCinema), "c", [.command, .shift]),
+            item("Curtir vídeo", #selector(Janela.curtirVideo), "l", [.command], alvo: janela),
             item("Aumentar", #selector(Janela.aumentarZoom), "+"),
             { let i = item("Aumentar ", #selector(Janela.aumentarZoom), "="); i.isHidden = true; i.allowsKeyEquivalentWhenHidden = true; return i }(),
             item("Diminuir", #selector(Janela.diminuirZoom), "-"),

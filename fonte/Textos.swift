@@ -55,9 +55,12 @@ let TRADUCOES: [String: (en: String, es: String)] = [
   "Navegar": ("Navigate", "Navegar"),
   "Seções": ("Sections", "Secciones"),
   "Buscar no YouTube": ("Search YouTube", "Buscar en YouTube"),
-  "Modo cinema": ("Cinema mode", "Modo cine"),
-  "Modo cinema: só o vídeo na janela (⌘⇧C)": ("Cinema mode: just the video in the window (⌘⇧C)", "Modo cine: solo el video en la ventana (⌘⇧C)"),
   "Tema": ("Theme", "Tema"),
+  "Voltar ao topo": ("Back to top", "Volver arriba"),
+  "Curtir vídeo": ("Like video", "Me gusta el video"),
+  "Curtido": ("Liked", "Te gusta"),
+  "Curtida removida": ("Like removed", "Ya no te gusta"),
+  "PiP automático ao trocar de app": ("Auto Picture-in-Picture when switching apps", "PiP automático al cambiar de app"),
   "Alternar modo claro e escuro": ("Switch between light and dark mode", "Cambiar entre modo claro y oscuro"),
   "Conta": ("Account", "Cuenta"),
 
@@ -103,7 +106,6 @@ let TRADUCOES: [String: (en: String, es: String)] = [
   "Selecionar Tudo": ("Select All", "Seleccionar todo"),
   "Visualizar": ("View", "Visualización"),
   "Abas na Barra": ("Tabs in Bar", "Pestañas en la barra"),
-  "Modo Cinema": ("Cinema Mode", "Modo cine"),
   "Tamanho Real": ("Actual Size", "Tamaño real"),
   "Recarregar": ("Reload", "Volver a cargar"),
   "Tela Cheia": ("Enter Full Screen", "Pantalla completa"),
@@ -112,29 +114,11 @@ let TRADUCOES: [String: (en: String, es: String)] = [
   "Zoom": ("Zoom", "Zoom"),
 ]
 
-// textos que aparecem dentro da página (modo cinema e "A seguir"), entregues ao tela.js
+// textos que aparecem dentro da página ("A seguir"), entregues ao tela.js
 func textosDaPagina() -> [String: String] {
   switch idiomaAtual {
-  case .pt: return [
-    "aSeguir": "A seguir",
-    "sair": "Sair do modo cinema (⌘⇧C)",
-    "voltar": "Voltar 10 segundos (←)",
-    "tocar": "Tocar ou pausar (espaço)",
-    "avancar": "Avançar 10 segundos (→)",
-  ]
-  case .en: return [
-    "aSeguir": "Up next",
-    "sair": "Exit cinema mode (⌘⇧C)",
-    "voltar": "Back 10 seconds (←)",
-    "tocar": "Play or pause (space)",
-    "avancar": "Forward 10 seconds (→)",
-  ]
-  case .es: return [
-    "aSeguir": "A continuación",
-    "sair": "Salir del modo cine (⌘⇧C)",
-    "voltar": "Atrás 10 segundos (←)",
-    "tocar": "Reproducir o pausar (espacio)",
-    "avancar": "Adelante 10 segundos (→)",
-  ]
+  case .pt: return ["aSeguir": "A seguir"]
+  case .en: return ["aSeguir": "Up next"]
+  case .es: return ["aSeguir": "A continuación"]
   }
 }

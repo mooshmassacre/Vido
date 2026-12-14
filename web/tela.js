@@ -222,153 +222,145 @@
   window.addEventListener('yt-navigate-finish', ligarPlaylist);
   document.addEventListener('DOMContentLoaded', ligarPlaylist);
 
-  // ---------- modo cinema: só o vídeo na janela, com controles no estilo do Apple TV ----------
-  // Ligado pelo Swift (botão de TV na barra, ⌘⇧C). A página avisa o Swift pelo canal "tela".
+  // ---------- preencher a janela: o player ocupa a janela inteira, com os controles nativos do YouTube ----------
+  // Ligado pelo Swift (botão na barra, ⌘⇧C) e automático ao abrir um vídeo. A página avisa o Swift pelo canal "tela".
   const avisar = (msg) => { try { window.webkit.messageHandlers.tela.postMessage(msg); } catch (e) {} };
-  const player = () => document.getElementById('movie_player');
-  let cinema = false, painel = null, sumir = null, relogio = null, arrastando = false;
-  // a página do YouTube não aceita montar HTML a partir de texto (Trusted Types), então tudo é criado elemento por elemento
-  const SVG = 'http://www.w3.org/2000/svg';
-  const ICONES = {
-    voltar: { p: ['M11.5 4.5V2L7 5.5l4.5 3.5V6.5a6.5 6.5 0 1 1-6.36 7.8 1 1 0 1 0-1.96.4A8.5 8.5 0 1 0 11.5 4.5z'], t: '10' },
-    avancar: { p: ['M12.5 4.5V2L17 5.5l-4.5 3.5V6.5a6.5 6.5 0 1 0 6.36 7.8 1 1 0 1 1 1.96.4A8.5 8.5 0 1 1 12.5 4.5z'], t: '10' },
-    tocar: { p: ['M8 5.2v13.6c0 .8.9 1.3 1.6.8l10.2-6.8a1 1 0 0 0 0-1.6L9.6 4.4C8.9 3.9 8 4.4 8 5.2z'] },
-    pausar: { p: ['M7.2 4.5h1.8c.66 0 1.2.54 1.2 1.2v12.6c0 .66-.54 1.2-1.2 1.2H7.2c-.66 0-1.2-.54-1.2-1.2V5.7c0-.66.54-1.2 1.2-1.2z', 'M15 4.5h1.8c.66 0 1.2.54 1.2 1.2v12.6c0 .66-.54 1.2-1.2 1.2H15c-.66 0-1.2-.54-1.2-1.2V5.7c0-.66.54-1.2 1.2-1.2z'] },
-    sair: { p: ['M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z'] },
-  };
-  function icone(nome) {
-    const d = ICONES[nome], svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    d.p.forEach((c) => { const path = document.createElementNS(SVG, 'path'); path.setAttribute('d', c); svg.appendChild(path); });
-    if (d.t) {
-      const t = document.createElementNS(SVG, 'text');
-      t.setAttribute('x', '12'); t.setAttribute('y', '16.2'); t.setAttribute('text-anchor', 'middle');
-      t.textContent = d.t; svg.appendChild(t);
+  let preenchendo = false;
+
+  // proporção REAL do vídeo. O tamanho do próprio <video> (videoWidth/Height) é a verdade da mídia;
+  // as variáveis CSS do container quase sempre dizem 16:9 e deixavam tarja em vídeos de outra proporção.
+  function proporcaoVideo() {
+    const v = document.querySelector('#movie_player video.html5-main-video') || document.querySelector('#movie_player video');
+    if (v && v.videoWidth > 0 && v.videoHeight > 0) return [v.videoWidth, v.videoHeight];
+    const f = document.querySelector('ytd-watch-flexy');
+    if (f) {
+      const cs = getComputedStyle(f);
+      const w = parseFloat(cs.getPropertyValue('--ytd-watch-flexy-width-ratio'));
+      const h = parseFloat(cs.getPropertyValue('--ytd-watch-flexy-height-ratio'));
+      if (w > 0 && h > 0) return [w, h];
     }
-    return svg;
+    return null;
   }
-  function el(tag, classe, filhos, titulo) {
-    const e = document.createElement(tag);
-    if (classe) e.className = classe;
-    if (titulo) e.title = titulo;
-    (filhos || []).forEach((f) => e.appendChild(typeof f === 'string' ? document.createTextNode(f) : f));
-    return e;
+  window.telaProporcaoVideo = proporcaoVideo;
+  // avisa o Swift quando a proporção é conhecida ou muda (troca de vídeo, metadados, começou a tocar)
+  function avisarProporcao() {
+    if (!preenchendo) return;
+    const p = proporcaoVideo();
+    if (p) avisar({ acao: 'proporcao', w: p[0], h: p[1] });
   }
-  const relogioTexto = (t) => {
-    t = Math.max(0, Math.floor(t || 0));
-    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sg = t % 60;
-    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(sg).padStart(2, '0');
-  };
-  function tocando() { const p = player(); return p && p.getPlayerState ? p.getPlayerState() === 1 : false; }
-  function alternarPlay() { const p = player(); if (!p) return; tocando() ? p.pauseVideo() : p.playVideo(); atualizarPainel(); mostrarControles(); }
-  function pular(seg) { const p = player(); if (!p || !p.getCurrentTime) return; p.seekTo(Math.max(0, p.getCurrentTime() + seg), true); atualizarPainel(); mostrarControles(); }
-  function montarPainel() {
-    if (painel) return painel;
-    const bSair = el('button', 'tc-sair', [icone('sair')], textos.sair || 'Sair do modo cinema (⌘⇧C)');
-    const bVolta = el('button', 'tc-pulo', [icone('voltar')], textos.voltar || 'Voltar 10 segundos (←)'); bVolta.dataset.seg = '-10';
-    const bPlay = el('button', 'tc-play', [], textos.tocar || 'Tocar ou pausar (espaço)');
-    const bAvanca = el('button', 'tc-pulo', [icone('avancar')], textos.avancar || 'Avançar 10 segundos (→)'); bAvanca.dataset.seg = '10';
-    painel = el('div', '', [
-      el('div', 'tc-topo', [bSair, el('div', 'tc-titulo')]),
-      el('div', 'tc-meio', [bVolta, bPlay, bAvanca]),
-      el('div', 'tc-base', [el('span', 'tc-agora', ['0:00']), el('div', 'tc-trilho', [el('div', 'tc-feito'), el('div', 'tc-bola')]), el('span', 'tc-resta', ['0:00'])]),
-    ]);
-    painel.id = 'tela-cinema';
-    painel.querySelector('.tc-sair').onclick = (e) => { e.stopPropagation(); avisar({ acao: 'sairCinema' }); };
-    painel.querySelector('.tc-play').onclick = (e) => { e.stopPropagation(); alternarPlay(); };
-    painel.querySelectorAll('.tc-pulo').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); pular(+b.dataset.seg); }; });
-    // clique no vídeo toca/pausa; clique duplo põe a janela em tela cheia
-    painel.addEventListener('click', (e) => { if (e.target === painel || e.target.classList.contains('tc-meio')) alternarPlay(); });
-    painel.addEventListener('dblclick', (e) => { if (e.target === painel || e.target.classList.contains('tc-meio')) { alternarPlay(); avisar({ acao: 'telaCheia' }); } });
-    painel.addEventListener('mousemove', mostrarControles);
-    const trilho = painel.querySelector('.tc-trilho');
-    const irPara = (e) => {
-      const p = player(); if (!p || !p.getDuration) return;
-      const r = trilho.getBoundingClientRect();
-      const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-      p.seekTo(f * p.getDuration(), true); atualizarPainel(f);
-    };
-    trilho.addEventListener('mousedown', (e) => { e.stopPropagation(); arrastando = true; irPara(e); });
-    window.addEventListener('mousemove', (e) => { if (arrastando) irPara(e); });
-    window.addEventListener('mouseup', () => { arrastando = false; });
-    trilho.addEventListener('click', (e) => e.stopPropagation());
-    document.body.appendChild(painel);
-    return painel;
-  }
-  function atualizarPainel(fracao) {
-    if (!painel) return;
-    const p = player();
-    const dur = p && p.getDuration ? p.getDuration() : 0;
-    const agora = p && p.getCurrentTime ? p.getCurrentTime() : 0;
-    const f = fracao != null ? fracao : (dur ? agora / dur : 0);
-    painel.querySelector('.tc-feito').style.width = (f * 100) + '%';
-    painel.querySelector('.tc-bola').style.left = (f * 100) + '%';
-    painel.querySelector('.tc-agora').textContent = relogioTexto(fracao != null ? f * dur : agora);
-    painel.querySelector('.tc-resta').textContent = '-' + relogioTexto(dur - (fracao != null ? f * dur : agora));
-    const play = painel.querySelector('.tc-play');
-    const est = tocando() ? 'pausar' : 'tocar';
-    if (play.dataset.est !== est) { play.dataset.est = est; play.replaceChildren(icone(est)); }
-    const titulo = (document.querySelector('ytd-watch-metadata h1') || {}).textContent || document.title.replace(/ - YouTube$/, '');
-    painel.querySelector('.tc-titulo').textContent = titulo.trim();
-  }
-  function mostrarControles() {
-    if (!cinema) return;
-    html.setAttribute('tela-cinema-controles', '');
-    avisar({ acao: 'controles', ver: true });
-    clearTimeout(sumir);
-    sumir = setTimeout(() => {
-      if (!cinema || arrastando || !tocando()) return;
-      if (painel && painel.matches(':hover') && document.querySelector('#tela-cinema button:hover, #tela-cinema .tc-trilho:hover')) { mostrarControles(); return; }
-      html.removeAttribute('tela-cinema-controles');
-      avisar({ acao: 'controles', ver: false });
-    }, 2600);
-  }
-  function teclasCinema(e) {
-    if (!cinema || e.metaKey || e.ctrlKey || e.altKey) return;
-    const k = e.key;
-    let usou = true;
-    if (k === ' ' || k === 'k' || k === 'K') alternarPlay();
-    else if (k === 'ArrowLeft' || k === 'j' || k === 'J') pular(-10);
-    else if (k === 'ArrowRight' || k === 'l' || k === 'L') pular(10);
-    // Esc nunca sai do cinema: no máximo tira a janela da tela cheia (o Swift decide)
-    else if (k === 'Escape') avisar({ acao: 'escCinema' });
-    else usou = false;
-    if (usou) { e.preventDefault(); e.stopImmediatePropagation(); }
-  }
-  window.addEventListener('keydown', teclasCinema, true);
-  // fora da tela cheia, o Esc do YouTube só serve pra desligar o teatro (e o player pisca até voltar):
-  // na página do vídeo ele não chega ao YouTube. Dentro da tela cheia quem trata o Esc é o próprio WebKit.
-  window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || cinema || location.pathname !== '/watch') return;
-    if (document.fullscreenElement || document.webkitFullscreenElement) return;
-    const alvo = e.target;
-    if (alvo && (alvo.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName))) return;
-    e.stopImmediatePropagation();
-  }, true);
-  window.telaMostrarControles = mostrarControles;
-  window.telaCinema = (ligar) => {
+  // o <video> dispara 'resize' quando o tamanho real fica conhecido/muda, e 'playing' ao tocar:
+  // é aí que a janela deve casar com a proporção do vídeo (só no momento de tocar).
+  ['loadedmetadata', 'resize', 'playing', 'canplay'].forEach((ev) => {
+    document.addEventListener(ev, (e) => {
+      if (e.target && e.target.closest && e.target.closest('#movie_player')) setTimeout(avisarProporcao, 60);
+    }, true);
+  });
+
+  window.telaPreencher = (ligar) => {
     ligar = !!ligar && location.pathname === '/watch';
-    if (ligar === cinema) return cinema;
-    if (ligar) { try { montarPainel(); } catch (e) { painel = null; return false; } }
-    cinema = ligar;
+    if (ligar === preenchendo) return preenchendo;
+    preenchendo = ligar;
     if (ligar) {
-      html.setAttribute('tela-cinema', '');
+      html.setAttribute('tela-preencher', '');
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      atualizarPainel();
-      relogio = setInterval(() => { if (html.hasAttribute('tela-cinema-controles')) atualizarPainel(); }, 250);
-      mostrarControles();
     } else {
-      html.removeAttribute('tela-cinema');
-      html.removeAttribute('tela-cinema-controles');
-      clearInterval(relogio); clearTimeout(sumir);
-      avisar({ acao: 'controles', ver: true });
+      html.removeAttribute('tela-preencher');
     }
     // o player do YouTube recalcula o tamanho do vídeo no resize
     setTimeout(() => window.dispatchEvent(new Event('resize')), 30);
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 300);
-    return cinema;
+    setTimeout(() => { window.dispatchEvent(new Event('resize')); avisarProporcao(); }, 300);
+    return preenchendo;
   };
-  window.addEventListener('yt-navigate-start', () => { if (cinema) avisar({ acao: 'sairCinema' }); });
+  // avisa o Swift sobre a página atual: num vídeo preenche a janela (estilo embed), fora dele volta.
+  // o YouTube navega por dentro (sem recarregar), então o web.url do WKWebView não é confiável — quem
+  // manda é este evento, que conhece o location.pathname real.
+  function avisarPagina() {
+    const noVideo = location.pathname === '/watch';
+    // preenche na HORA (sem esperar a volta do Swift), senão a página inteira do vídeo — com a
+    // barra lateral e as recomendações — pisca antes de só o player aparecer.
+    if (noVideo && window.telaPreencher) window.telaPreencher(true);
+    avisar({ acao: noVideo ? 'abriuVideo' : 'saiuVideo' });
+  }
+  window.addEventListener('yt-navigate-finish', () => {
+    avisarPagina();
+    if (location.pathname === '/watch') setTimeout(avisarProporcao, 400);
+  });
+  // avisa o Swift quando o PiP sai (inclusive fechado no próprio player flutuante), pra ele restaurar
+  // a janela minimizada. 'webkitpresentationmodechanged' cobre o WebKit; os outros dois a API padrão.
+  const avisarPIP = (modo) => avisar({ acao: 'pip', modo: modo });
+  document.addEventListener('webkitpresentationmodechanged', (e) => {
+    const v = e.target;
+    if (v && v.closest && v.closest('#movie_player')) avisarPIP(v.webkitPresentationMode);
+  }, true);
+  document.addEventListener('leavepictureinpicture', (e) => {
+    if (e.target && e.target.closest && e.target.closest('#movie_player')) avisarPIP('inline');
+  }, true);
+  document.addEventListener('enterpictureinpicture', (e) => {
+    if (e.target && e.target.closest && e.target.closest('#movie_player')) avisarPIP('picture-in-picture');
+  }, true);
+  // ESC no modo preencher: volta pra home da aba. Capturado antes do YouTube (senão ele pisca a página
+  // completa). Com um menu do player aberto, ou em tela cheia, o ESC segue o caminho normal e só fecha.
+  const menuDoPlayerAberto = () => Array.from(document.querySelectorAll('#movie_player .ytp-popup'))
+    .some((m) => !m.classList.contains('ytp-tooltip') && m.offsetParent !== null && getComputedStyle(m).opacity !== '0');
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    if (!preenchendo || document.fullscreenElement || document.webkitFullscreenElement || menuDoPlayerAberto()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) avisar({ acao: 'voltarInicio' });
+  }, true);
+
+  // conexão acima de 50 Mbps: trava o vídeo na maior qualidade disponível. Uma vez por vídeo, pra não
+  // desfazer uma troca manual. A velocidade é a que o próprio player mede enquanto carrega.
+  let videoJaNoMaximo = '', videoAtual = '', travado = false;
+  setInterval(() => {
+    if (location.pathname !== '/watch') { videoJaNoMaximo = ''; return; }
+    const p = document.getElementById('movie_player');
+    if (!p || !p.getStatsForNerds || !p.getAvailableQualityLevels || p.classList.contains('ad-showing')) return;
+    try {
+      const id = p.getVideoData().video_id;
+      if (!id) return;
+      // o YouTube guarda a trava: solta no vídeo novo, pra uma conexão que caiu não ficar presa no 4K
+      if (id !== videoAtual) {
+        videoAtual = id;
+        if (travado) { p.setPlaybackQualityRange('auto', 'auto'); travado = false; }
+      }
+      if (id === videoJaNoMaximo) return;
+      if (!(parseFloat(p.getStatsForNerds().bandwidth_kbps) > 50000)) return;
+      const niveis = p.getAvailableQualityLevels().filter((q) => q !== 'auto');   // da maior pra menor
+      if (!niveis.length) return;
+      p.setPlaybackQualityRange(niveis[0], niveis[0]);
+      videoJaNoMaximo = id;
+      travado = true;
+    } catch (e) {}
+  }, 1000);
+
+  // ⌘L (menu do app): curte ou descurte o vídeo pelo botão da própria página
+  let avisoCurtida = null, relogioCurtida = null;
+  window.telaCurtir = (curtiu, desfez) => {
+    if (location.pathname !== '/watch') return false;
+    const botao = document.querySelector('ytd-watch-metadata like-button-view-model button, #segmented-like-button button');
+    if (!botao) return false;
+    const estava = botao.getAttribute('aria-pressed') === 'true';
+    botao.click();
+    if (!avisoCurtida) {
+      avisoCurtida = document.createElement('div');
+      avisoCurtida.style.cssText = 'position:fixed;left:50%;top:32px;transform:translateX(-50%);z-index:2200;'
+        + 'padding:10px 18px;border-radius:999px;background:rgba(20,20,24,.72);color:#fff;font:600 14px -apple-system;'
+        + '-webkit-backdrop-filter:blur(20px);pointer-events:none;transition:opacity .25s';
+    }
+    avisoCurtida.textContent = estava ? desfez : '👍 ' + curtiu;
+    document.body.appendChild(avisoCurtida);
+    avisoCurtida.style.opacity = '1';
+    clearTimeout(relogioCurtida);
+    relogioCurtida = setTimeout(() => { avisoCurtida.style.opacity = '0'; }, 1400);
+    return true;
+  };
+
+  // carga inicial / recarga: o yt-navigate-finish pode não disparar, então avisa também aqui
+  if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(avisarPagina, 300);
+  else document.addEventListener('DOMContentLoaded', () => setTimeout(avisarPagina, 300));
+  window.addEventListener('load', () => setTimeout(avisarPagina, 300));
 
   // brilho colorido no hover: o YouTube escreve no cartão uma cor tirada da capa (pra pintar o fundo,
   // que o estilo anula). Aqui a cor vai pra --tela-brilho, e a sombra da capa usa ela.
@@ -401,24 +393,108 @@
     '/feed/channels': { id: 'FEchannels', tipo: 'WEB_PAGE_TYPE_CHANNELS' },
   };
   const aqui = () => location.pathname + location.search;
+  // lembra a altura de rolagem de cada página de navegação, pra poder voltar pra onde o usuário estava
+  const scrollSalvo = {};
+  let relScroll;
+  // o botão "voltar ao topo" (nativo) só aparece depois de rolar um pouco; avisa o Swift ao cruzar o limiar
+  const LIMIAR_TOPO = 300;
+  let topoVisivel = false;
+  function avaliarTopo() {
+    const mostrar = !!PAGINAS[aqui()] && window.scrollY > LIMIAR_TOPO;
+    if (mostrar !== topoVisivel) { topoVisivel = mostrar; avisar({ acao: 'botaoTopo', mostrar }); }
+  }
+  window.telaAvaliarTopo = avaliarTopo;
+  window.addEventListener('scroll', () => {
+    const c = aqui();
+    if (PAGINAS[c]) { clearTimeout(relScroll); relScroll = setTimeout(() => { scrollSalvo[c] = window.scrollY; }, 150); }
+    avaliarTopo();
+  }, { passive: true });
+
+  // ---------- rolagem suave (só roda do mouse; trackpad já tem inércia do macOS) ----------
+  // Intercepta a roda e anima o scroll da página com easing. Respeita reduce-motion, áreas
+  // internas roláveis (comentários, menus) e não mexe no trackpad.
+  (function rolagemSuave() {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const SUAVIDADE = 0.16;   // 0–1: menor = mais longo/suave
+    const PASSO = 1.0;        // multiplicador da distância por "tiquinho" da roda
+    let alvo = null, animando = false;
+
+    const rolavel = (el) => {
+      for (let n = el; n && n !== document.body && n.nodeType === 1; n = n.parentNode) {
+        const s = getComputedStyle(n);
+        if (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1) return true;
+      }
+      return false;
+    };
+    const maxScroll = () => (document.scrollingElement || document.documentElement).scrollHeight - window.innerHeight;
+    let ultimoY = null;   // o scrollY que NÓS escrevemos no último frame
+    const parar = () => { animando = false; alvo = null; ultimoY = null; };
+    const passo = () => {
+      const atual = window.scrollY;
+      // algo de fora mexeu na rolagem (YouTube carregando mais itens, restauração, trackpad):
+      // aborta em vez de puxar de volta pro alvo antigo — era o "trava e volta pro topo".
+      if (ultimoY != null && Math.abs(atual - ultimoY) > 4) { parar(); return; }
+      // o conteúdo pode ter encolhido desde o último tiquinho: não deixa o alvo passar do fim
+      if (alvo > maxScroll()) alvo = maxScroll();
+      const d = alvo - atual;
+      if (Math.abs(d) < 0.5) { window.scrollTo(0, alvo); parar(); return; }
+      window.scrollTo(0, atual + d * SUAVIDADE);
+      ultimoY = window.scrollY;
+      requestAnimationFrame(passo);
+    };
+    window.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || e.defaultPrevented) return;                 // zoom/gestos: deixa nativo
+      // trackpad: deltas pequenos/fracionários e em rajada → deixa nativo (já tem inércia)
+      const roda = e.deltaMode !== 0 || (Math.abs(e.deltaY) >= 48 && Number.isInteger(e.deltaY));
+      if (!roda || e.deltaY === 0) { parar(); return; }
+      if (rolavel(e.target)) return;                                // comentários/menus rolam nativo
+      e.preventDefault();
+      const base = animando && alvo != null ? alvo : window.scrollY;
+      alvo = Math.max(0, Math.min(maxScroll(), base + e.deltaY * PASSO));
+      ultimoY = null;   // começo de um novo gesto: não confunde com rolagem de fora
+      if (!animando) { animando = true; requestAnimationFrame(passo); }
+    }, { passive: false });
+  })();
+
   window.telaNavegar = (caminho) => new Promise((pronto) => {
     const p = PAGINAS[caminho];
     const app = document.querySelector('ytd-app');
     if (!p || !app) return pronto(false);
     // clicou na aba em que já está: volta pro topo, como nos apps da Apple
     if (aqui() === caminho) { window.scrollTo({ top: 0, behavior: 'smooth' }); return pronto(true); }
-    const endpoint = {
-      commandMetadata: { webCommandMetadata: { url: caminho, webPageType: p.tipo, rootVe: 0 } },
-      browseEndpoint: { browseId: p.id },
+
+    // navega "fresco" pedindo a troca pro próprio YouTube (igual a um clique num link do site)
+    const navegarFresco = () => {
+      const endpoint = {
+        commandMetadata: { webCommandMetadata: { url: caminho, webPageType: p.tipo, rootVe: 0 } },
+        browseEndpoint: { browseId: p.id },
+      };
+      try {
+        app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint } }));
+      } catch (e) { return pronto(false); }
+      const inicio = Date.now();
+      const olhar = setInterval(() => {
+        if (aqui() === caminho) {
+          clearInterval(olhar);
+          const y = scrollSalvo[caminho];
+          if (y) setTimeout(() => window.scrollTo(0, y), 120);  // restaura a altura aproximada
+          pronto(true);
+        } else if (Date.now() - inicio > 2500) { clearInterval(olhar); pronto(false); }
+      }, 50);
     };
-    try {
-      app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint } }));
-    } catch (e) { return pronto(false); }
-    const inicio = Date.now();
-    const olhar = setInterval(() => {
-      if (aqui() === caminho) { clearInterval(olhar); pronto(true); }
-      else if (Date.now() - inicio > 2500) { clearInterval(olhar); pronto(false); }
-    }, 50);
+
+    // saindo de um vídeo: tenta voltar pelo histórico (o YouTube restaura a rolagem exata da home);
+    // se não cair na aba pedida (ex.: vídeos em sequência), navega fresco e restaura a altura salva
+    if (location.pathname === '/watch') {
+      history.back();
+      const inicio = Date.now();
+      const olhar = setInterval(() => {
+        if (aqui() === caminho) { clearInterval(olhar); pronto(true); }
+        else if (location.pathname !== '/watch' || Date.now() - inicio > 1200) { clearInterval(olhar); navegarFresco(); }
+      }, 50);
+      return;
+    }
+    navegarFresco();
   });
 
   // tela cheia do player: o navegador avisa quando entra e sai; o estilo usa html[tela-tela-cheia].
@@ -440,13 +516,6 @@
     let st = document.getElementById('tela-textos');
     if (!st) { st = document.createElement('style'); st.id = 'tela-textos'; (document.head || html).appendChild(st); }
     st.textContent = ':root{--tela-a-seguir:' + JSON.stringify(textos.aSeguir || 'A seguir') + '}';
-    if (painel) {
-      const dicas = [['.tc-sair', textos.sair], ['.tc-play', textos.tocar]];
-      dicas.forEach(([sel, txt]) => { const b = painel.querySelector(sel); if (b && txt) b.title = txt; });
-      const pulos = painel.querySelectorAll('.tc-pulo');
-      if (pulos[0] && textos.voltar) pulos[0].title = textos.voltar;
-      if (pulos[1] && textos.avancar) pulos[1].title = textos.avancar;
-    }
   }
   aplicarTextos();
   document.addEventListener('DOMContentLoaded', aplicarTextos);
