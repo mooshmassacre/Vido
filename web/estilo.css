@@ -740,3 +740,7 @@ ytd-engagement-panel-section-list-renderer[target-id*="shopping"],
 ytd-engagement-panel-section-list-renderer[target-id*="product"] {
   display: none !important;
 }
+
+/* item "Cancelar inscrição" no menu do vídeo */
+.tela-desinscrever { cursor: pointer; }
+.tela-desinscrever:hover { background: var(--tela-linha); }

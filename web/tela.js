@@ -310,6 +310,20 @@
     if (!e.repeat) avisar({ acao: 'voltarInicio' });
   }, true);
 
+  function mostrarAviso(texto) {
+    if (!avisoCurtida) {
+      avisoCurtida = document.createElement('div');
+      avisoCurtida.style.cssText = 'position:fixed;left:50%;top:32px;transform:translateX(-50%);z-index:2300;'
+        + 'padding:10px 18px;border-radius:999px;background:rgba(20,20,24,.72);color:#fff;font:600 14px -apple-system;'
+        + '-webkit-backdrop-filter:blur(20px);pointer-events:none;transition:opacity .25s';
+    }
+    avisoCurtida.textContent = texto;
+    document.body.appendChild(avisoCurtida);
+    avisoCurtida.style.opacity = '1';
+    clearTimeout(relogioCurtida);
+    relogioCurtida = setTimeout(() => { avisoCurtida.style.opacity = '0'; }, 1600);
+  }
+
   // ⌘L (menu do app): curte ou descurte o vídeo pelo botão da própria página
   let avisoCurtida = null, relogioCurtida = null;
   window.telaCurtir = (curtiu, desfez) => {
@@ -318,19 +332,125 @@
     if (!botao) return false;
     const estava = botao.getAttribute('aria-pressed') === 'true';
     botao.click();
-    if (!avisoCurtida) {
-      avisoCurtida = document.createElement('div');
-      avisoCurtida.style.cssText = 'position:fixed;left:50%;top:32px;transform:translateX(-50%);z-index:2200;'
-        + 'padding:10px 18px;border-radius:999px;background:rgba(20,20,24,.72);color:#fff;font:600 14px -apple-system;'
-        + '-webkit-backdrop-filter:blur(20px);pointer-events:none;transition:opacity .25s';
-    }
-    avisoCurtida.textContent = estava ? desfez : '👍 ' + curtiu;
-    document.body.appendChild(avisoCurtida);
-    avisoCurtida.style.opacity = '1';
-    clearTimeout(relogioCurtida);
-    relogioCurtida = setTimeout(() => { avisoCurtida.style.opacity = '0'; }, 1400);
+    mostrarAviso(estava ? desfez : '👍 ' + curtiu);
     return true;
   };
+
+  // ---------- Inscrições: no menu ⋮ do vídeo, "Cancelar inscrição" no lugar de "Ocultar" ----------
+  const CARTOES = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer';
+  const ITEM_OCULTAR = /^(hide|ocultar)$/i;
+  const LINK_CANAL = 'a[href^="/@"], a[href^="/channel/"]';
+  let relogioMenu = null;
+
+  function desfazerTrocaDoMenu() {
+    clearInterval(relogioMenu);
+    document.querySelectorAll('.tela-desinscrever').forEach((n) => n.remove());
+    document.querySelectorAll('[data-tela-oculto]').forEach((n) => { n.style.display = ''; delete n.dataset.telaOculto; });
+  }
+
+  // assinatura que o próprio site usa nas chamadas autenticadas (cookie SAPISID + hora + origem)
+  async function cabecalhosDaConta() {
+    const sapisid = (document.cookie.match(/(?:^|; )(?:SAPISID|__Secure-3PAPISID)=([^;]+)/) || [])[1];
+    if (!sapisid) return null;
+    const hora = Math.floor(Date.now() / 1000);
+    const bytes = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(hora + ' ' + sapisid + ' ' + location.origin));
+    const hash = Array.from(new Uint8Array(bytes)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    const h = {
+      'Content-Type': 'application/json', Authorization: 'SAPISIDHASH ' + hora + '_' + hash,
+      'X-Origin': location.origin, 'X-Goog-AuthUser': String(ytcfg.get('SESSION_INDEX') || 0),
+    };
+    const pagina = ytcfg.get('DELEGATED_SESSION_ID');   // canal de marca: age como ele, não como a conta
+    if (pagina) h['X-Goog-PageId'] = pagina;
+    return h;
+  }
+
+  async function idDoCanal(href, context) {
+    const direto = href.match(/^\/channel\/(UC[\w-]{22})/);
+    if (direto) return direto[1];
+    const r = await fetch('/youtubei/v1/navigation/resolve_url?prettyPrint=false', {
+      method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context, url: location.origin + href }),
+    });
+    const j = await r.json();
+    const id = j.endpoint && j.endpoint.browseEndpoint && j.endpoint.browseEndpoint.browseId;
+    return /^UC[\w-]{22}$/.test(id || '') ? id : null;
+  }
+
+  async function desinscrever(href) {
+    try {
+      const context = window.ytcfg && ytcfg.get('INNERTUBE_CONTEXT');
+      const headers = context && await cabecalhosDaConta();
+      const id = headers && await idDoCanal(href, context);
+      if (!id) return false;
+      const r = await fetch('/youtubei/v1/subscription/unsubscribe?prettyPrint=false', {
+        method: 'POST', credentials: 'include', headers, body: JSON.stringify({ context, channelIds: [id] }),
+      });
+      return r.ok;
+    } catch (e) { return false; }
+  }
+
+  // o item novo é uma cópia do "Ocultar" (mesmo visual), com outro texto e ícone
+  function trocarOcultar(item, href, nome) {
+    const miolo = item.firstElementChild;
+    if (!miolo) return;
+    const novo = document.createElement('div');
+    novo.className = item.className + ' tela-desinscrever';
+    novo.setAttribute('role', 'menuitem');
+    novo.appendChild(miolo.cloneNode(true));
+    const passos = document.createTreeWalker(novo, NodeFilter.SHOW_TEXT);
+    let rotulo = null;
+    while (passos.nextNode()) if (ITEM_OCULTAR.test(passos.currentNode.textContent.trim())) rotulo = passos.currentNode;
+    if (!rotulo) return;
+    rotulo.textContent = textos.desinscrever;
+    // o mesmo ícone do "Ocultar", desenhado aqui: o original às vezes ainda não apareceu na hora da cópia
+    const caixa = novo.querySelector('.yt-icon-shape') || novo.querySelector('.ytListItemViewModelImage');
+    if (caixa) {
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '24');
+      svg.setAttribute('height', '24');
+      svg.setAttribute('fill', 'currentColor');
+      const traco = document.createElementNS(NS, 'path');
+      traco.setAttribute('d', 'M12 2a10 10 0 100 20 10 10 0 000-20Zm0 2c1.85 0 3.55.63 4.9 1.69L5.69 16.9A8 8 0 0112 4Zm0 16a7.96 7.96 0 01-4.9-1.69L18.31 7.1A8 8 0 0112 20Z');
+      svg.appendChild(traco);
+      caixa.replaceChildren(svg);
+    }
+    novo.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      desfazerTrocaDoMenu();
+      document.body.click();   // fecha o menu
+      const ok = await desinscrever(href);
+      mostrarAviso(ok ? textos.desinscrito + ' ' + nome : textos.falhou);
+      if (!ok) return;
+      document.querySelectorAll(CARTOES).forEach((c) => {
+        if (Array.from(c.querySelectorAll(LINK_CANAL)).some((a) => a.getAttribute('href') === href)) c.style.display = 'none';
+      });
+    });
+    item.style.display = 'none';
+    item.dataset.telaOculto = '1';
+    item.after(novo);
+  }
+
+  // o menu é um só e é reaproveitado: a cada clique desfaz a troca e, se veio de um vídeo, refaz
+  window.addEventListener('click', (e) => {
+    if (!e.target.closest || e.target.closest('.tela-desinscrever')) return;
+    desfazerTrocaDoMenu();
+    if (location.pathname !== '/feed/subscriptions') return;
+    const botao = e.target.closest('button');
+    const cartao = botao && botao.closest(CARTOES);
+    if (!cartao) return;
+    const link = Array.from(cartao.querySelectorAll(LINK_CANAL)).find((a) => a.textContent.trim());
+    if (!link) return;
+    let n = 0;
+    relogioMenu = setInterval(() => {
+      const item = Array.from(document.querySelectorAll('ytd-popup-container yt-list-item-view-model'))
+        .find((i) => i.offsetParent !== null && ITEM_OCULTAR.test(i.textContent.trim()));
+      if (item) { clearInterval(relogioMenu); trocarOcultar(item, link.getAttribute('href'), link.textContent.trim()); }
+      else if (++n > 40) clearInterval(relogioMenu);
+    }, 40);
+  }, true);
 
   // carga inicial / recarga: o yt-navigate-finish pode não disparar, então avisa também aqui
   if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(avisarPagina, 300);
@@ -392,7 +512,7 @@
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const SUAVIDADE = 0.16;   // 0–1: menor = mais longo/suave
     const PASSO = 1.0;        // multiplicador da distância por "tiquinho" da roda
-    let alvo = null, animando = false;
+    let alvo = null, animando = false, quadro = 0;
 
     const rolavel = (el) => {
       for (let n = el; n && n !== document.body && n.nodeType === 1; n = n.parentNode) {
@@ -403,7 +523,8 @@
     };
     const maxScroll = () => (document.scrollingElement || document.documentElement).scrollHeight - window.innerHeight;
     let ultimoY = null;   // o scrollY que NÓS escrevemos no último frame
-    const parar = () => { animando = false; alvo = null; ultimoY = null; };
+    // cancela o quadro já agendado: sem isso ele rodava com alvo vazio (= 0) e puxava a página pro topo
+    const parar = () => { cancelAnimationFrame(quadro); animando = false; alvo = null; ultimoY = null; };
     const passo = () => {
       const atual = window.scrollY;
       // algo de fora mexeu na rolagem (YouTube carregando mais itens, restauração, trackpad):
@@ -415,7 +536,7 @@
       if (Math.abs(d) < 0.5) { window.scrollTo(0, alvo); parar(); return; }
       window.scrollTo(0, atual + d * SUAVIDADE);
       ultimoY = window.scrollY;
-      requestAnimationFrame(passo);
+      quadro = requestAnimationFrame(passo);
     };
     window.addEventListener('wheel', (e) => {
       if (e.ctrlKey || e.defaultPrevented) return;                 // zoom/gestos: deixa nativo
@@ -427,7 +548,7 @@
       const base = animando && alvo != null ? alvo : window.scrollY;
       alvo = Math.max(0, Math.min(maxScroll(), base + e.deltaY * PASSO));
       ultimoY = null;   // começo de um novo gesto: não confunde com rolagem de fora
-      if (!animando) { animando = true; requestAnimationFrame(passo); }
+      if (!animando) { animando = true; quadro = requestAnimationFrame(passo); }
     }, { passive: false });
   })();
 

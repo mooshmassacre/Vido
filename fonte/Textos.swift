@@ -117,8 +117,8 @@ let TRADUCOES: [String: (en: String, es: String)] = [
 // textos que aparecem dentro da página ("A seguir"), entregues ao tela.js
 func textosDaPagina() -> [String: String] {
   switch idiomaAtual {
-  case .pt: return ["aSeguir": "A seguir"]
-  case .en: return ["aSeguir": "Up next"]
-  case .es: return ["aSeguir": "A continuación"]
+  case .pt: return ["aSeguir": "A seguir", "desinscrever": "Cancelar inscrição", "desinscrito": "Inscrição cancelada:", "falhou": "Não deu pra cancelar a inscrição"]
+  case .en: return ["aSeguir": "Up next", "desinscrever": "Unsubscribe", "desinscrito": "Unsubscribed from", "falhou": "Couldn't unsubscribe"]
+  case .es: return ["aSeguir": "A continuación", "desinscrever": "Anular suscripción", "desinscrito": "Suscripción anulada:", "falhou": "No se pudo anular la suscripción"]
   }
 }

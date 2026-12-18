@@ -126,6 +126,7 @@
     // estado do pulo: o vídeo é o mesmo <video> do conteúdo, então o que mexermos
     // (mudo, velocidade) precisa ser devolvido quando o anúncio acabar
     let emAnuncio = false, mudoAntes = false, inicioAnuncio = 0;
+    let duracaoAnuncio = 0;
     let ultimoCliqueNativo = 0;
     const terminarAnuncio = (v) => {
       document.documentElement.removeAttribute('brisa-anuncio');
@@ -161,7 +162,11 @@
         // 15:35/15:35) e a tela ficava no preto até o timeout. Deixa o conteúdo tocar.
         let duracaoDoVideo = 0;
         try { duracaoDoVideo = Number(player.getPlayerResponse().videoDetails.lengthSeconds) || 0; } catch (e) {}
-        const ehOVideo = v && isFinite(v.duration) && (v.duration >= 300 || (duracaoDoVideo > 0 && Math.abs(v.duration - duracaoDoVideo) < 2));
+        // Há anúncios longos (vimos um de 663 s no fim de um vídeo): duração grande só conta como
+        // "é o vídeo" se o player não estiver no modo de anúncio ou se não soubermos a duração real.
+        const mesmaDuracao = duracaoDoVideo > 0 && v && Math.abs(v.duration - duracaoDoVideo) < 2;
+        const anuncioLongo = duracaoDoVideo > 0 && player.classList.contains('ad-interrupting');
+        const ehOVideo = v && isFinite(v.duration) && (mesmaDuracao || (v.duration >= 300 && !anuncioLongo));
         if (!v || ehOVideo) { terminarAnuncio(v); return; }
         // anúncio ainda carregando (sem duração): já esconde, senão os primeiros quadros piscam
         if (!(isFinite(v.duration) && v.duration > 0)) {
@@ -171,6 +176,12 @@
           return;
         }
         if (!emAnuncio) { emAnuncio = true; inicioAnuncio = Date.now(); mudoAntes = v.muted; }
+        // anúncios em sequência: o limite abaixo vale pra cada um, não pro bloco inteiro
+        if (Math.abs(v.duration - duracaoAnuncio) > 0.5) {
+          duracaoAnuncio = v.duration;
+          inicioAnuncio = Date.now();
+          document.documentElement.removeAttribute('brisa-anuncio-mostrar');
+        }
         // anúncio que não sai em 8 s: desiste de esconder, pra nunca ficar muito tempo no preto
         if (Date.now() - inicioAnuncio > 8000) {
           document.documentElement.removeAttribute('brisa-anuncio');
