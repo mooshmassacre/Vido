@@ -419,8 +419,9 @@
     novo.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      desfazerTrocaDoMenu();
-      document.body.click();   // fecha o menu
+      // só fecha: o "Ocultar" volta no próximo clique (devolver agora o mostraria com o menu ainda aberto)
+      const janela = novo.closest('tp-yt-iron-dropdown');
+      if (janela && janela.close) janela.close(); else document.body.click();
       const ok = await desinscrever(href);
       mostrarAviso(ok ? textos.desinscrito + ' ' + nome : textos.falhou);
       if (!ok) return;
