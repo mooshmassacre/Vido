@@ -120,6 +120,7 @@
     + 'html[brisa-anuncio] #movie_player.ad-showing [class*="ytp-ad-"],'
     + 'html[brisa-anuncio] #movie_player.ad-showing [class*="ad-player-overlay"]{opacity:0!important}'
     + '\nhtml[brisa-anuncio] #movie_player.ad-showing{background:#000!important}'
+    + '\n[data-brisa-escondido]{display:none!important}'
     // muro "Ad blockers are not allowed": esconde o diálogo e o fundo escurecido antes de aparecer
     + '\ntp-yt-paper-dialog:has(ytd-enforcement-message-view-model),'
     + 'ytd-enforcement-message-view-model,'
@@ -377,16 +378,14 @@
   // Só dá pra reconhecer pelo texto: esconder todos os avisos levaria junto os úteis
   // ("Salvo em Assistir mais tarde"). Se a caixa for reaproveitada com outro texto, ela volta.
   const AVISO_INTERRUPCAO = /experiencing interruptions|interrupções\?|interrupciones\?/i;
-  const CAIXAS_DE_AVISO = 'tp-yt-paper-toast, yt-notification-action-renderer, yt-toast-view-model, toast-view-model,'
+  const CAIXAS_DE_AVISO = 'snackbar-view-model, yt-snackbar-view-model, tp-yt-paper-toast, yt-notification-action-renderer, yt-toast-view-model, toast-view-model,'
     + ' #movie_player .ytp-popup:not(.ytp-settings-menu), #movie_player .ytp-tooltip, #movie_player .ytp-suggested-action';
   function esconderAvisoInterrupcao() {
     document.querySelectorAll(CAIXAS_DE_AVISO).forEach((c) => {
       const texto = c.textContent || '';
       if (texto.length < 200 && AVISO_INTERRUPCAO.test(texto)) {
-        c.style.setProperty('display', 'none', 'important');
-        c.dataset.brisaEscondido = '1';
+        c.dataset.brisaEscondido = '1';   // a regra está no CSS: o style o YouTube reescreve ao abrir
       } else if (c.dataset.brisaEscondido) {
-        c.style.removeProperty('display');
         delete c.dataset.brisaEscondido;
       }
     });
