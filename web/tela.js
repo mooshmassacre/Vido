@@ -310,31 +310,6 @@
     if (!e.repeat) avisar({ acao: 'voltarInicio' });
   }, true);
 
-  // conexão acima de 50 Mbps: trava o vídeo na maior qualidade disponível. Uma vez por vídeo, pra não
-  // desfazer uma troca manual. A velocidade é a que o próprio player mede enquanto carrega.
-  let videoJaNoMaximo = '', videoAtual = '', travado = false;
-  setInterval(() => {
-    if (location.pathname !== '/watch') { videoJaNoMaximo = ''; return; }
-    const p = document.getElementById('movie_player');
-    if (!p || !p.getStatsForNerds || !p.getAvailableQualityLevels || p.classList.contains('ad-showing')) return;
-    try {
-      const id = p.getVideoData().video_id;
-      if (!id) return;
-      // o YouTube guarda a trava: solta no vídeo novo, pra uma conexão que caiu não ficar presa no 4K
-      if (id !== videoAtual) {
-        videoAtual = id;
-        if (travado) { p.setPlaybackQualityRange('auto', 'auto'); travado = false; }
-      }
-      if (id === videoJaNoMaximo) return;
-      if (!(parseFloat(p.getStatsForNerds().bandwidth_kbps) > 50000)) return;
-      const niveis = p.getAvailableQualityLevels().filter((q) => q !== 'auto');   // da maior pra menor
-      if (!niveis.length) return;
-      p.setPlaybackQualityRange(niveis[0], niveis[0]);
-      videoJaNoMaximo = id;
-      travado = true;
-    } catch (e) {}
-  }, 1000);
-
   // ⌘L (menu do app): curte ou descurte o vídeo pelo botão da própria página
   let avisoCurtida = null, relogioCurtida = null;
   window.telaCurtir = (curtiu, desfez) => {
@@ -531,11 +506,11 @@
   const aoSairDaTelaCheia = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setTimeout(arrumar, 150); };
   document.addEventListener('fullscreenchange', aoSairDaTelaCheia);
   document.addEventListener('webkitfullscreenchange', aoSairDaTelaCheia);
-  // ---------- qualidade: a mais alta, se a conexão aguentar (100 Mbps ou mais) ----------
+  // ---------- qualidade: a mais alta, se a conexão aguentar (50 Mbps ou mais) ----------
   // O WebKit não tem navigator.connection; a velocidade é medida pelos próprios pedaços de vídeo
   // que o YouTube baixa (googlevideo.com), pela Resource Timing. Pedaço pequeno não serve
   // (o tempo é quase só latência), por isso só conta acima de 300 KB.
-  const LIMITE_MBPS = 100;
+  const LIMITE_MBPS = 50;
   // fonte principal: a velocidade que o próprio player mede ("Connection Speed" das Estatísticas para nerds)
   function mbpsDoPlayer() {
     const p = document.getElementById('movie_player');

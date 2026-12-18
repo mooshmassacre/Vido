@@ -1,84 +1,11 @@
 // BrisaAd — bloqueador de anúncios do YouTube (v3)
 // Injetado no atDocumentStart. Duas camadas:
-//   1) limpa os anúncios da resposta do player (não deixa o anúncio nem ser servido)
-//   2) se algum escapar, pula o vídeo do anúncio na hora
+//   1) bloqueia os pedidos de rede de anúncio e rastreamento
+//   2) se um anúncio vier, esconde e pula na hora
 // Intercepta XHR/fetch/beacon, sobrescreve funções do player e limpa o DOM.
 (() => {
-  // === 0. Limpar a resposta do player ANTES do YouTube usar ===
-  // O anúncio de vídeo vem descrito em adPlacements/playerAds/adSlots dentro de
-  // ytInitialPlayerResponse (carga inicial) e das respostas de /youtubei/v1/player
-  // (navegação SPA). Removendo esses campos o player já nasce sem anúncio — sem
-  // o flash de "anúncio apareceu e foi pulado".
-  if (!window.__brisaLimpo) {
-    window.__brisaLimpo = true;
-    const CAMPOS_AD = [
-      'adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams',
-      'adBreakParams', 'playerAdParams', 'adParams', 'adSignalsInfo',
-    ];
-    const limparAds = (raiz, nivel) => {
-      if (!raiz || typeof raiz !== 'object' || (nivel || 0) > 6) return raiz;
-      try {
-        if (Array.isArray(raiz)) { raiz.forEach((x) => limparAds(x, (nivel || 0) + 1)); return raiz; }
-        for (let i = 0; i < CAMPOS_AD.length; i++) delete raiz[CAMPOS_AD[i]];
-        if (raiz.playerResponse) limparAds(raiz.playerResponse, (nivel || 0) + 1);
-        if (raiz.playerConfig) limparAds(raiz.playerConfig, (nivel || 0) + 1);
-      } catch (e) {}
-      return raiz;
-    };
-    const ehRespostaDoPlayer = (u) => u.indexOf('/youtubei/v1/player') !== -1 || u.indexOf('/youtubei/v1/get_watch') !== -1;
-    // carga inicial: ytInitialPlayerResponse = {...}
-    let valorInicial;
-    try {
-      Object.defineProperty(window, 'ytInitialPlayerResponse', {
-        configurable: true,
-        get() { return valorInicial; },
-        set(v) { valorInicial = limparAds(v, 0); },
-      });
-    } catch (e) {}
-    // navegação SPA por fetch
-    const fetchOriginal = window.fetch;
-    if (fetchOriginal) {
-      window.fetch = function(...args) {
-        const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
-        const p = fetchOriginal.apply(this, args);
-        if (!ehRespostaDoPlayer(url)) return p;
-        return p.then((resp) => resp.clone().json().then((j) => {
-          limparAds(j, 0);
-          const h = new Headers(resp.headers);
-          h.delete('content-length');
-          return new Response(JSON.stringify(j), { status: resp.status, statusText: resp.statusText, headers: h });
-        }).catch(() => resp));
-      };
-    }
-    // navegação SPA por XHR
-    const XHR = window.XMLHttpRequest;
-    if (XHR) {
-      const abrirOriginal = XHR.prototype.open;
-      const enviarOriginal = XHR.prototype.send;
-      XHR.prototype.open = function(m, u) {
-        this.__brisaPlayer = ehRespostaDoPlayer(String(u));
-        return abrirOriginal.apply(this, arguments);
-      };
-      XHR.prototype.send = function() {
-        if (this.__brisaPlayer) {
-          this.addEventListener('load', function() {
-            try {
-              if (!this.responseType || this.responseType === 'text') {
-                const txt = JSON.stringify(limparAds(JSON.parse(this.responseText), 0));
-                Object.defineProperty(this, 'responseText', { value: txt, configurable: true });
-                Object.defineProperty(this, 'response', { value: txt, configurable: true });
-              } else if (this.responseType === 'json') {
-                const j = limparAds(this.response, 0);
-                Object.defineProperty(this, 'response', { value: j, configurable: true });
-                Object.defineProperty(this, 'responseText', { value: JSON.stringify(j), configurable: true });
-              }
-            } catch (e) {}
-          }, { once: true });
-        }
-        return enviarOriginal.apply(this, arguments);
-      };
-    }
-  }
+  // A resposta do player NÃO é alterada. Apagar os anúncios dela (adPlacements etc.) fazia o
+  // YouTube detectar o bloqueador, pausar o vídeo e atrasar o começo de 0,5 s pra mais de 5 s.
 
   // o YouTube Music tem DOM próprio; o bloqueador (e o CSS) não deve mexer nele
   if (location.hostname === 'music.youtube.com') return;
