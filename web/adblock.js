@@ -373,6 +373,27 @@
   setInterval(removerMuro, 500);
   new MutationObserver(removerMuro).observe(document.documentElement, { childList: true, subtree: true });
 
+  // === 7c. Aviso "Experiencing interruptions?" ===
+  // Só dá pra reconhecer pelo texto: esconder todos os avisos levaria junto os úteis
+  // ("Salvo em Assistir mais tarde"). Se a caixa for reaproveitada com outro texto, ela volta.
+  const AVISO_INTERRUPCAO = /experiencing interruptions|interrupções\?|interrupciones\?/i;
+  const CAIXAS_DE_AVISO = 'tp-yt-paper-toast, yt-notification-action-renderer, yt-toast-view-model, toast-view-model,'
+    + ' #movie_player .ytp-popup:not(.ytp-settings-menu), #movie_player .ytp-tooltip, #movie_player .ytp-suggested-action';
+  function esconderAvisoInterrupcao() {
+    document.querySelectorAll(CAIXAS_DE_AVISO).forEach((c) => {
+      const texto = c.textContent || '';
+      if (texto.length < 200 && AVISO_INTERRUPCAO.test(texto)) {
+        c.style.setProperty('display', 'none', 'important');
+        c.dataset.brisaEscondido = '1';
+      } else if (c.dataset.brisaEscondido) {
+        c.style.removeProperty('display');
+        delete c.dataset.brisaEscondido;
+      }
+    });
+  }
+  new MutationObserver(esconderAvisoInterrupcao)
+    .observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+
   // === 8. (?html5=1) já é injetado pelo main.swift no documentEnd ===
 
   // === 9. Forçar cookies de navegação (sem sugestões de ad) ===
