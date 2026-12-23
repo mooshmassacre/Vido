@@ -771,6 +771,34 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
   // ---------- PiP automático ao trocar de app ----------
   var pipAutoLigado: Bool { UserDefaults.standard.object(forKey: "pipAutomatico") as? Bool ?? true }
   @objc func alternarPIPAutomatico() { UserDefaults.standard.set(!pipAutoLigado, forKey: "pipAutomatico") }
+  // Clicar na mesa ou numa janela que já estava à vista não é trocar de app: o Vido fica como está.
+  // ⌘Tab, Dock, Mission Control ou abrir outro app é troca, inclusive logo depois de um clique desses.
+  private var cliqueFora: (quando: TimeInterval, dono: pid_t, camada: Int)?
+  func vigiarTrocaDeApp() {
+    // só recebe cliques feitos em outros apps, e não precisa de permissão
+    NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] ev in
+      // a posição do próprio clique (já na tela): o cursor pode ter andado até o aviso chegar
+      let n = NSWindow.windowNumber(at: ev.locationInWindow, belowWindowWithWindowNumber: 0)
+      guard n > 0, let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(n)) as? [[String: Any]])?.first,
+            let dono = info[kCGWindowOwnerPID as String] as? Int, let camada = info[kCGWindowLayer as String] as? Int else { return }
+      self?.cliqueFora = (ProcessInfo.processInfo.systemUptime, pid_t(dono), camada)
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
+      guard let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+            app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+      let quando = ProcessInfo.processInfo.systemUptime
+      // o aviso de troca pode chegar antes do clique que a causou
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        guard let self = self, !NSApp.isActive else { return }
+        if let c = self.cliqueFora, abs(c.quando - quando) < 0.8 {
+          let naMesa = c.camada < 0 && app.bundleIdentifier == "com.apple.finder"
+          let naJanelaDele = c.camada == 0 && c.dono == app.processIdentifier
+          if naMesa || naJanelaDele { return }
+        }
+        self.pipAoSairDoApp()
+      }
+    }
+  }
   // saiu do app com um vídeo tocando: ele passa a flutuar (só se estiver tocando e ainda não flutuando)
   func pipAoSairDoApp() {
     guard pipAutoLigado, preenchendo, let w = window, w.isVisible, !w.isMiniaturized, !w.styleMask.contains(.fullScreen) else { return }
@@ -1501,6 +1529,7 @@ final class Delegado: NSObject, NSApplicationDelegate {
     janela = Janela()
     janela.sincronizarCookiesParaWebView()
     montarMenu()
+    janela.vigiarTrocaDeApp()
     janela.showWindow(nil)
     NSApp.activate(ignoringOtherApps: true)
   }
@@ -1508,7 +1537,6 @@ final class Delegado: NSObject, NSApplicationDelegate {
   func salvarCookies() {
     // WKWebView .default() já persiste cookies no disk
   }
-  func applicationDidResignActive(_ n: Notification) { janela?.pipAoSairDoApp() }
   func applicationDidBecomeActive(_ n: Notification) { janela?.fimDoPIPAutomatico() }
   func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
   func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
