@@ -281,6 +281,80 @@
     if (noVideo && window.telaPreencher) window.telaPreencher(true);
     avisar({ acao: noVideo ? 'abriuVideo' : 'saiuVideo' });
   }
+  // ---------- capa do vídeo no lugar do preto ----------
+  // Do clique até o primeiro quadro (e durante um anúncio sendo pulado) mostra a capa do vídeo.
+  let capa = null, relogioCapa = null, capaDesde = 0, desdePronto = 0;
+  const idDoVideo = () => new URLSearchParams(location.search).get('v');
+  // o vídeo que está no player (o endereço da página muda antes dele)
+  const idNoPlayer = () => { try { return document.getElementById('movie_player').getVideoData().video_id; } catch (e) { return null; } };
+  function videoNaTela() {
+    const p = document.getElementById('movie_player');
+    const v = p && p.querySelector('video');
+    if (!v || v.readyState < 2 || !preenchendo) return false;
+    if (p.classList.contains('ad-showing')) {
+      // a classe fica grudada um tempo depois do anúncio: vale a duração do vídeo de verdade
+      let dur = 0;
+      try { dur = Number(p.getPlayerResponse().videoDetails.lengthSeconds) || 0; } catch (e) {}
+      if (!(dur > 0 && Math.abs(v.duration - dur) < 2)) return false;
+    }
+    return v.currentTime > 0.04 || v.paused;
+  }
+  function tirarCapa() {
+    clearInterval(relogioCapa); relogioCapa = null;
+    if (capa) capa.removeAttribute('visivel');
+  }
+  function porCapa(id) {
+    if (!id) return;
+    if (!capa) { capa = document.createElement('div'); capa.id = 'tela-capa'; }
+    (document.fullscreenElement || document.webkitFullscreenElement || html).appendChild(capa);
+    if (capa.dataset.video !== id) {
+      capa.dataset.video = id;
+      capa.style.backgroundImage = '';
+      const usar = (nome) => { if (capa.dataset.video === id) capa.style.backgroundImage = 'url(https://i.ytimg.com/vi/' + id + '/' + nome + '.jpg)'; };
+      const img = new Image();
+      // sem a versão grande o YouTube devolve uma imagem cinza de 120 px
+      img.onload = () => usar(img.naturalWidth > 400 ? 'hq720' : 'hqdefault');
+      img.onerror = () => usar('hqdefault');
+      img.src = 'https://i.ytimg.com/vi/' + id + '/hq720.jpg';
+    }
+    if (relogioCapa) return;
+    capaDesde = Date.now(); desdePronto = 0;
+    capa.setAttribute('visivel', '');
+    relogioCapa = setInterval(() => {
+      const ha = Date.now() - capaDesde;
+      const erro = document.querySelector('#movie_player .ytp-error');
+      // saiu do vídeo, deu erro ou demorou demais: nunca deixa a capa presa por cima
+      const desistir = ha > 25000 || (ha > 1500 && (location.pathname !== '/watch' || (erro && erro.offsetParent !== null)));
+      const pronto = () => idNoPlayer() === capa.dataset.video && videoNaTela();
+      if (desistir) { tirarCapa(); return; }
+      if (ha < 120 || !pronto()) { desdePronto = 0; return; }
+      // só sai depois de um quadro do vídeo ser desenhado de verdade (400 ms é a reserva, pra vídeo pausado)
+      if (!desdePronto) {
+        desdePronto = Date.now();
+        const v = document.querySelector('#movie_player video');
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => { if (relogioCapa && pronto()) tirarCapa(); });
+      } else if (Date.now() - desdePronto > 400) tirarCapa();
+    }, 40);
+  }
+  window.telaCobrir = () => { if (location.pathname === '/watch') porCapa(idDoVideo()); };
+  window.telaCobrir();   // página aberta direto num vídeo
+
+  // no clique: capa na hora e, assim que o endereço vira /watch, já preenche. Esperar o
+  // yt-navigate-finish deixava a página inteira do vídeo aparecer por 0,5 a 1 s.
+  window.addEventListener('yt-navigate-start', (ev) => {
+    const url = ev.detail?.url || ev.detail?.endpoint?.commandMetadata?.webCommandMetadata?.url;
+    let u; try { u = new URL(url, location.href); } catch (e) { return; }
+    if (!url || u.pathname !== '/watch') { tirarCapa(); return; }
+    const id = u.searchParams.get('v');
+    if (id === idNoPlayer() && videoNaTela()) return;   // já é o vídeo que está tocando
+    tirarCapa();
+    porCapa(id);
+    let n = 0;
+    const esperar = setInterval(() => {
+      if (location.pathname === '/watch') { clearInterval(esperar); avisarPagina(); }
+      else if (++n > 150) clearInterval(esperar);
+    }, 20);
+  });
   window.addEventListener('yt-navigate-finish', () => {
     avisarPagina();
     if (location.pathname === '/watch') setTimeout(avisarProporcao, 400);
@@ -452,6 +526,11 @@
       else if (++n > 40) clearInterval(relogioMenu);
     }, 40);
   }, true);
+
+  // mouse fora da janela: o estilo.css esconde os controles do player (senão ficam presos na tela)
+  const raiz = document.documentElement;
+  raiz.addEventListener('mouseleave', () => raiz.setAttribute('tela-mouse-fora', ''));
+  window.addEventListener('mousemove', () => raiz.removeAttribute('tela-mouse-fora'), { passive: true });
 
   // carga inicial / recarga: o yt-navigate-finish pode não disparar, então avisa também aqui
   if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(avisarPagina, 300);
@@ -644,7 +723,7 @@
   }
   function medirMbps() {
     const doPlayer = mbpsDoPlayer();
-    if (doPlayer) { try { sessionStorage.setItem('vido-mbps', String(Math.round(doPlayer))); } catch (e) {} return doPlayer; }
+    if (doPlayer) return doPlayer;
     const amostras = performance.getEntriesByType('resource')
       .filter((r) => r.name.indexOf('googlevideo.com/videoplayback') !== -1 && r.transferSize > 300000 && r.responseEnd > r.responseStart)
       .slice(-12)
@@ -653,53 +732,47 @@
     amostras.sort((x, y) => x - y);
     // percentil 75: o começo da conexão (TCP ainda acelerando) puxa a média pra baixo
     const mbps = amostras[Math.floor(amostras.length * 0.75)];
-    try { sessionStorage.setItem('vido-mbps', String(Math.round(mbps))); } catch (e) {}
     return mbps;
   }
-  function ultimaMedida() { try { const v = +sessionStorage.getItem('vido-mbps'); return v > 0 ? v : null; } catch (e) { return null; } }
   performance.setResourceTimingBufferSize && performance.setResourceTimingBufferSize(1000);
 
-  function qualidadeMaxima() {
-    const p = document.getElementById('movie_player');
-    if (!p || typeof p.getAvailableQualityLevels !== 'function') return false;
-    const niveis = (p.getAvailableQualityLevels() || []).filter((q) => q && q !== 'auto');
-    if (!niveis.length) return false;
-    const melhor = niveis[0];
+  // A qualidade é escolhida ANTES de o vídeo carregar, pela preferência que o próprio player lê ao
+  // nascer. Trocar com o vídeo já tocando esvazia e recarrega tudo (tela preta e volta pro 0:00).
+  // Começa sempre na máxima. A velocidade medida sozinha não serve pra baixar: numa transmissão ao vivo os
+  // dados chegam no ritmo dela e uma conexão de 476 Mbps "mede" 8. Só baixa se o vídeo travar de verdade
+  // com a conexão abaixo de LIMITE_MBPS, e depois de 10 min tenta a máxima de novo.
+  const PREF_QUALIDADE = 'yt-player-quality';
+  const LENTA_DESDE = 'vido-lenta-desde';
+  const conexaoLenta = () => { try { return Date.now() - (+localStorage.getItem(LENTA_DESDE) || 0) < 600000; } catch (e) { return false; } };
+  function gravarPreferencia() {
     try {
-      if (p.getPlaybackQuality && p.getPlaybackQuality() === melhor) return true;
-      if (p.setPlaybackQualityRange) p.setPlaybackQualityRange(melhor, melhor);
-      if (p.setPlaybackQuality) p.setPlaybackQuality(melhor);
+      if (conexaoLenta()) { localStorage.removeItem(PREF_QUALIDADE); return; }
+      const agora = Date.now();
+      localStorage.setItem(PREF_QUALIDADE, JSON.stringify({
+        data: JSON.stringify({ quality: 4320, previousQuality: 4320 }), expiration: agora + 31536e6, creation: agora,
+      }));
     } catch (e) {}
-    return true;
   }
-  // conexão lenta: devolve pro automático do YouTube (destrava se tinha travado antes)
-  function qualidadeAutomatica() {
-    const p = document.getElementById('movie_player');
-    try { if (p && p.setPlaybackQualityRange) p.setPlaybackQualityRange('auto', 'auto'); } catch (e) {}
-  }
-  let relogioQualidade = null;
-  function garantirQualidade() {
-    if (location.pathname !== '/watch') return;
-    clearTimeout(relogioQualidade);
-    let n = 0;
-    const t = () => {
-      // só mexe na qualidade DEPOIS que o vídeo já começou a tocar: forçar 4K antes do
-      // primeiro quadro faz o player carregar muito mais dados e aumenta a tela preta no início
-      const p = document.getElementById('movie_player');
-      const v = p && p.querySelector('video');
-      const tocando = v && v.currentTime > 0.3 && !v.paused && v.readyState >= 3;
-      if (!tocando) { if (n++ < 60) relogioQualidade = setTimeout(t, 400); return; }
-      // medida nova (vídeo atual) ou a última da sessão; sem nenhuma, espera o vídeo baixar uns pedaços
-      const mbps = medirMbps() || ultimaMedida();
-      if (mbps == null) { if (n++ < 60) relogioQualidade = setTimeout(t, 500); return; }
-      if (mbps < LIMITE_MBPS) { qualidadeAutomatica(); return; }
-      if (!qualidadeMaxima() && n++ < 60) relogioQualidade = setTimeout(t, 300);
-    };
-    t();
-  }
-  // a cada vídeo novo (inclusive o próximo da fila, que não muda de página) e depois de anúncio
-  document.addEventListener('loadeddata', (e) => { if (e.target && e.target.closest && e.target.closest('#movie_player')) garantirQualidade(); }, true);
-  window.addEventListener('yt-navigate-finish', garantirQualidade);
+  gravarPreferencia();
+  window.addEventListener('yt-navigate-start', gravarPreferencia);
+  let travadas = 0, semContarAte = 0;
+  const doPlayer = (e) => e.target && e.target.closest && e.target.closest('#movie_player');
+  // começo do vídeo e salto na linha do tempo carregam mesmo: não são travada
+  document.addEventListener('loadeddata', (e) => { if (doPlayer(e)) { travadas = 0; semContarAte = Date.now() + 4000; } }, true);
+  document.addEventListener('seeking', (e) => { if (doPlayer(e)) semContarAte = Date.now() + 4000; }, true);
+  document.addEventListener('waiting', (e) => {
+    const p = doPlayer(e), v = e.target;
+    if (!p || Date.now() < semContarAte || p.classList.contains('ad-showing') || conexaoLenta()) return;
+    setTimeout(() => {
+      if (v.readyState > 2 || v.paused || Date.now() < semContarAte) return;   // voltou logo
+      try { if (p.getVideoData().isLive) return; } catch (err) {}
+      const mbps = medirMbps();
+      if (++travadas < 2 || mbps == null || mbps >= LIMITE_MBPS) return;
+      try { localStorage.setItem(LENTA_DESDE, String(Date.now())); } catch (err) {}
+      gravarPreferencia();
+      try { p.setPlaybackQualityRange('auto', 'auto'); } catch (err) {}
+    }, 700);
+  }, true);
 
   // ---------- vigia de player travado (0:00 / 0:00, sem duração) ----------
   // Às vezes, ao abrir um vídeo ou passar pro próximo, o player fica parado sem carregar nada.

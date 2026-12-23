@@ -818,7 +818,8 @@ final class Janela: NSWindowController, NSMenuDelegate, NSToolbarDelegate, WKNav
     for tipo in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
       if let ev = NSEvent.mouseEvent(with: tipo, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                      windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: tipo == .leftMouseDown ? 1 : 0) {
-        w.sendEvent(ev)
+        // direto na página: pela janela, o clique é descartado quando o Vido não está em primeiro plano
+        if tipo == .leftMouseDown { web.mouseDown(with: ev) } else { web.mouseUp(with: ev) }
       }
     }
   }

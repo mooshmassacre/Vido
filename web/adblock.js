@@ -47,6 +47,9 @@
     + 'html[brisa-anuncio] #movie_player.ad-showing [class*="ytp-ad-"],'
     + 'html[brisa-anuncio] #movie_player.ad-showing [class*="ad-player-overlay"]{opacity:0!important}'
     + '\nhtml[brisa-anuncio] #movie_player.ad-showing{background:#000!important}'
+    // só o botão Pular recebe clique: o vídeo ficava por cima dele e o clique do app pausava o anúncio
+    + '\nhtml[brisa-anuncio] #movie_player *{pointer-events:none!important}'
+    + '\nhtml[brisa-anuncio] #movie_player [class*="skip-ad-button"],html[brisa-anuncio] #movie_player [class*="skip-ad-button"] *{pointer-events:auto!important}'
     + '\n[data-brisa-escondido]{display:none!important}'
     // muro "Ad blockers are not allowed": esconde o diálogo e o fundo escurecido antes de aparecer
     + '\ntp-yt-paper-dialog:has(ytd-enforcement-message-view-model),'
@@ -61,7 +64,10 @@
   // A lista fica no escopo do IIFE: antes ela estava dentro do open() do XHR e
   // o fetch/sendBeacon referenciavam uma variável inexistente (ReferenceError),
   // o que derrubava todos os fetch da página.
+  // ad_break: é por aqui que o player pede, uns 9 s antes, os anúncios do MEIO e do FIM do vídeo.
+  // Sem a resposta o intervalo não existe: nada pra esconder, pular ou recarregar.
   const BLOQUEIOS = [
+    'youtubei/v1/player/ad_break', '/get_midroll_info',
     'youtubei/v1/engagebolt','youtubei/v1/sponsor','/api/stats/ads','/api/ads',
     'doubleclick','googleads','googlesyndication','adservice',
     'youtubei/v1/playback/check_ad','youtubei/v1/annotate','/get_video_info',
@@ -127,6 +133,7 @@
     // (mudo, velocidade) precisa ser devolvido quando o anúncio acabar
     let emAnuncio = false, mudoAntes = false, inicioAnuncio = 0;
     let duracaoAnuncio = 0;
+    const LIMITE_ESCONDER = 20000;
     let ultimoCliqueNativo = 0;
     const terminarAnuncio = (v) => {
       document.documentElement.removeAttribute('brisa-anuncio');
@@ -135,6 +142,7 @@
       emAnuncio = false;
       if (v) { try { v.playbackRate = 1; v.muted = mudoAntes; } catch (e) {} }
     };
+    const cobrir = () => { if (window.telaCobrir) window.telaCobrir(); };
     const verificar = () => {
       try {
         const v = player.querySelector('video');
@@ -147,13 +155,14 @@
         // o clique no Pular ajuda em qualquer anúncio (overlay ou vídeo)
         const botaoSkip = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button, #skip-ad-button');
         if (botaoSkip) {
-          try { botaoSkip.click(); } catch (e) {}
-          // o clique de script é ignorado (isTrusted = false): pede ao app um clique nativo
-          // no centro do botão, no máximo uma vez por segundo
+          // o YouTube ignora clique de script (isTrusted = false): pede ao app um clique nativo no centro
+          // do botão, e só se o botão estiver mesmo ali (o clique no vídeo pausaria)
           const r = botaoSkip.getBoundingClientRect();
-          if (r.width > 0 && r.height > 0 && Date.now() - ultimoCliqueNativo > 1000) {
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          const alvo = r.width > 0 && r.height > 0 && document.elementFromPoint(x, y);
+          if (alvo && botaoSkip.contains(alvo) && Date.now() - ultimoCliqueNativo > 700) {
             ultimoCliqueNativo = Date.now();
-            try { window.webkit.messageHandlers.tela.postMessage({ acao: 'clicar', x: r.left + r.width / 2, y: r.top + r.height / 2 }); } catch (e) {}
+            try { window.webkit.messageHandlers.tela.postMessage({ acao: 'clicar', x: x, y: y }); } catch (e) {}
           }
         }
         // Só escurece e pula um anúncio em VÍDEO de duração plausível (anúncios são curtos).
@@ -171,7 +180,7 @@
         // anúncio ainda carregando (sem duração): já esconde, senão os primeiros quadros piscam
         if (!(isFinite(v.duration) && v.duration > 0)) {
           if (!emAnuncio) { emAnuncio = true; inicioAnuncio = Date.now(); mudoAntes = v.muted; }
-          if (Date.now() - inicioAnuncio < 8000) document.documentElement.setAttribute('brisa-anuncio', '');
+          if (Date.now() - inicioAnuncio < LIMITE_ESCONDER) { cobrir(); document.documentElement.setAttribute('brisa-anuncio', ''); }
           v.muted = true;
           return;
         }
@@ -182,13 +191,19 @@
           inicioAnuncio = Date.now();
           document.documentElement.removeAttribute('brisa-anuncio-mostrar');
         }
-        // anúncio que não sai em 8 s: desiste de esconder, pra nunca ficar muito tempo no preto
-        if (Date.now() - inicioAnuncio > 8000) {
+        // anúncio que não sai em 20 s: desiste de esconder, pra nunca ficar preso na capa
+        if (Date.now() - inicioAnuncio > LIMITE_ESCONDER) {
           document.documentElement.removeAttribute('brisa-anuncio');
           document.documentElement.setAttribute('brisa-anuncio-mostrar', '');
-        } else document.documentElement.setAttribute('brisa-anuncio', '');
+        } else { document.documentElement.setAttribute('brisa-anuncio', ''); cobrir(); }
         // sem som de anúncio, e acelerado caso o seek não funcione (anúncio sem duração)
         v.muted = true;
+        // Roda mudo atrás da capa até o YouTube liberar o Pular (5 s): com o clique, o vídeo entra em 0,2 s.
+        // Saltar o anúncio pro fim faz o servidor segurar o vídeo por mais 7 a 10 s, então o salto só vale
+        // quando não há botão Pular e o anúncio é mais comprido que essa espera, ou se o clique falhar.
+        const passou = Date.now() - inicioAnuncio;
+        const deixarRodar = botaoSkip ? passou < 8500 : (passou < 1000 || v.duration < 10);
+        if (deixarRodar) { if (v.paused) v.play().catch(() => {}); return; }
         if (v.playbackRate < 16) { try { v.playbackRate = 16; } catch (e) {} }
         if (v.currentTime < v.duration - 0.2) v.currentTime = Math.max(0, v.duration - 0.15);
       } catch (e) {}

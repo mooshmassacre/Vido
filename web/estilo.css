@@ -372,6 +372,10 @@ html[tela-preencher] #movie_player.playing-mode .ytp-gradient-top {
   opacity: 1 !important;
 }
 html[tela-preencher] #movie_player.playing-mode.ytp-autohide { cursor: auto !important; }
+/* com o mouse fora do vídeo, os controles somem (tocando ou em pausa); o tela.js marca tela-mouse-fora */
+html[tela-preencher][tela-mouse-fora] #movie_player :is(.ytp-chrome-bottom, .ytp-chrome-top, .ytp-gradient-bottom, .ytp-gradient-top) {
+  opacity: 0 !important; pointer-events: none !important;
+}
 .ytp-tooltip-text-wrapper, .ytp-popup, .ytp-settings-menu {
   background: var(--tela-vidro-forte) !important;
   -webkit-backdrop-filter: blur(30px) saturate(180%) !important;
@@ -744,3 +748,19 @@ ytd-engagement-panel-section-list-renderer[target-id*="product"] {
 /* item "Cancelar inscrição" no menu do vídeo */
 .tela-desinscrever { cursor: pointer; }
 .tela-desinscrever:hover { background: var(--tela-linha); }
+
+/* ---------- capa do vídeo enquanto ele carrega (tela.js) ---------- */
+#tela-capa {
+  position: fixed; inset: 0; z-index: 2200; pointer-events: none;
+  background: #000 center / cover no-repeat;
+  opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s .18s;
+}
+#tela-capa[visivel] { opacity: 1; visibility: visible; transition: none; }
+/* demorou: um giro discreto, pra não parecer travado */
+#tela-capa::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+  border-radius: 50%; border: 3px solid rgba(255,255,255,.28); border-top-color: #fff; opacity: 0;
+}
+#tela-capa[visivel]::after { animation: tela-giro .9s linear infinite, tela-surge .3s 1.2s forwards; }
+@keyframes tela-giro { to { transform: rotate(360deg); } }
+@keyframes tela-surge { to { opacity: 1; } }
